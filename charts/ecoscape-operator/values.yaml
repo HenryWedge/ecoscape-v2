@@ -156,7 +156,7 @@ chaosMesh:
         memory: 64Mi
 
 strimzi:
-  enabled: true
+  enabled: false
   replicas: 1
   watchAnyNamespace: true
   createGlobalResources: true
@@ -169,25 +169,39 @@ strimzi:
       cpu: 500m
       memory: 512Mi
 
-k6operatorEnabled: true
+k6operatorEnabled: false
 
 k6operator:
   namespace:
     create: false
 
 kedaOperator:
-  enabled: true
+  enabled: false
   clusterDomain: cluster.local.
 
+flink:
+  enabled: false
+  nameOverride: flink
+
+cert-manager:
+  enabled: false
+  crds:
+    enabled: true
+
 infraKafka:
-  enabled: true
+  enabled: false
   clusters:
     - name: kafka
-      namespace: object-classifier-two-zone-cloud
+      namespace: kafka
       createNamespace: true
       version: "4.3.0"
       metadataVersion: "4.3-IV0"
       interBrokerProtocolVersion: "4.3"
+      externalListener:
+        enabled: true
+        port: 9094
+        bootstrapNodePort: 32090
+        brokerNodePort: 32091
       jmxMetrics:
         enabled: true
       nodePools:
@@ -241,7 +255,7 @@ infraKafka:
             memory: "256Mi"
 
 kafbat:
-  enabled: true
+  enabled: false
   yamlApplicationConfigConfigMap:
     keyName: config.yml
     name: ecoscape-kafbat-config

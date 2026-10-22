@@ -35,3 +35,12 @@ dependencies:
     repository: "https://kedacore.github.io/charts"
     alias: kedaOperator
     condition: kedaOperator.enabled
+  - name: flink-kubernetes-operator
+    version: "1.16.1"
+    repository: "https://downloads.apache.org/flink/flink-kubernetes-operator-1.16.1"
+    alias: flink
+    condition: flink.enabled
+  - name: cert-manager
+    version: "v1.21.2"
+    repository: "https://charts.jetstack.io"
+    condition: cert-manager.enabled

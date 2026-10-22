@@ -75,6 +75,18 @@ spec:
         port: 9092
         type: internal
         tls: false
+{{- if $cluster.externalListener.enabled }}
+      - name: external
+        port: {{ $cluster.externalListener.port }}
+        type: nodeport
+        tls: false
+        configuration:
+          bootstrap:
+            nodePort: {{ $cluster.externalListener.bootstrapNodePort }}
+          brokers:
+            - broker: 0
+              nodePort: {{ $cluster.externalListener.brokerNodePort }}
+{{- end }}
     config:
       offsets.topic.replication.factor: 1
       transaction.state.log.replication.factor: 1

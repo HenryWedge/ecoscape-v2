@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mqtt-connect-metrics
+  namespace: kafka-benchmark
+data:
+  metrics-config.yml: |
+    lowercaseOutputName: true
+    lowercaseOutputLabelNames: true
+    rules:
+      - pattern: 'kafka.connect<type=mqtt-source-connector-metrics, connector=([^,]+), le=([^,]+), task=([^,]+), topic=([^,]+)><>(mqtt_source_record_latency_seconds_bucket)'
+        name: $5
+        type: COUNTER
+        labels:
+          connector: "$1"
+          le: "$2"
+          task: "$3"
+          topic: "$4"
+        help: "Cumulative bucket for MQTT receive to Kafka confirmation latency"
+      - pattern: 'kafka.connect<type=mqtt-source-connector-metrics, connector=([^,]+), task=([^,]+), topic=([^,]+)><>(mqtt_source_record_latency_seconds_(sum|count))'
+        name: mqtt_source_record_latency_seconds_$4
+        type: COUNTER
+        labels:
+          connector: "$1"
+          task: "$2"
+          topic: "$3"
+        help: "MQTT receive to Kafka confirmation latency sum or count"
+      - pattern: 'kafka.connect<type=mqtt-source-connector-metrics, connector=([^,]+), task=([^,]+), topic=([^,]+)><>(mqtt_source_[a-z_]+)'
+        name: $4
+        type: COUNTER
+        labels:
+          connector: "$1"
+          task: "$2"
+          topic: "$3"
+        help: "MQTT source connector counter"

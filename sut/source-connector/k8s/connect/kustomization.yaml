@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - metrics-config.yaml
+  - kafka-connect.yaml
+  - kafka-connect-metrics-service.yaml
+  - mqtt-source-connector.yaml

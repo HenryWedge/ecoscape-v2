@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mqtt-connect-metrics
+  namespace: kafka-benchmark
+  labels:
+    app.kubernetes.io/name: mqtt-connect
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/path: /metrics
+    prometheus.io/port: "9404"
+spec:
+  type: ClusterIP
+  selector:
+    strimzi.io/cluster: mqtt-connect
+    strimzi.io/kind: KafkaConnect
+  ports:
+    - name: metrics
+      port: 9404
+      targetPort: 9404
+      protocol: TCP

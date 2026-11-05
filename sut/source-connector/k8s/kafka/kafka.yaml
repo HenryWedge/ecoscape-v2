@@ -1,0 +1,23 @@
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: mqtt-kafka
+  namespace: kafka-benchmark
+spec:
+  kafka:
+    version: 4.2.1
+    metadataVersion: 4.2-IV0
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      default.replication.factor: 1
+      min.insync.replicas: 1
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}

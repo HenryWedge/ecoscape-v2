@@ -1,0 +1,17 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaConnector
+metadata:
+  name: mqtt-image-source
+  namespace: kafka-benchmark
+  labels:
+    strimzi.io/cluster: mqtt-connect
+spec:
+  class: com.example.connect.mqttsource.MqttSourceConnector
+  tasksMax: 1
+  config:
+    mqtt.broker.uri: tcp://mqtt-broker.kafka-benchmark.svc.cluster.local.:1883
+    mqtt.topic: images/#
+    mqtt.shared.subscription.group: mqtt-image-source
+    kafka.topic: mqtt-images
+    mqtt.qos: 0
+    mqtt.drop.rate: 0.0

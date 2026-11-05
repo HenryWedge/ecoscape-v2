@@ -1,0 +1,29 @@
+apiVersion: k6.io/v1alpha1
+kind: TestRun
+metadata:
+  name: mqtt-image-smoke
+  namespace: kafka-benchmark
+spec:
+  parallelism: 1
+  script:
+    localFile: /app/script.js
+  runner:
+    image: source-connector-k6-mqtt:dev
+    imagePullPolicy: IfNotPresent
+    env:
+      - name: MQTT_BROKER_ADDRESS
+        value: mqtt://mqtt-broker.kafka-benchmark.svc:1884
+      - name: MQTT_TOPIC
+        value: images/test
+      - name: CLIENT_ID_PREFIX
+        value: k6-image-smoke
+      - name: IMAGE_FILES_CSV_PATH
+        value: /app/image-files.csv
+      - name: VUS
+        value: "1"
+      - name: PUBLISH_INTERVAL_MS
+        value: "1000"
+      - name: DURATION
+        value: 30s
+      - name: SEED
+        value: "42"

@@ -1,12 +1,11 @@
 import heapq
 from itertools import count
+import time
 
 from pm4py.objects.petri_net.semantics import execute, is_enabled
 
 
 class PrefixAlignmentRecalculator:
-    """Calculate prefix-alignment costs without targeting the model's final marking."""
-
     MAX_EXPLORED_STATES = 100_000
 
     def calculate_cost(self, activities, model):
@@ -31,6 +30,7 @@ class PrefixAlignmentRecalculator:
         heapq.heappush(queue, (0, next(insertion_order), initial_state, [], []))
 
         explored_states = 0
+        start = time.time()
         while queue:
             cost, _, (activity_index, marking), log_path, model_path = heapq.heappop(queue)
             current_key = state_key(activity_index, marking)
@@ -45,10 +45,12 @@ class PrefixAlignmentRecalculator:
                 )
 
             if activity_index == len(activity_sequence):
+                end = time.time()
                 return {
                     "cost": float(cost),
                     "log_path": log_path,
                     "model_path": model_path,
+                    "processing_time": end-start
                 }
 
             self._add_search_state(

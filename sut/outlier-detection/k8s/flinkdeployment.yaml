@@ -1,0 +1,50 @@
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: outlier-detection
+  namespace: default
+spec:
+  image: outlier-detection:local5
+  imagePullPolicy: IfNotPresent
+  flinkVersion: v2_2
+  serviceAccount: flink
+
+  flinkConfiguration:
+    taskmanager.numberOfTaskSlots: "1"
+    execution.checkpointing.interval: "10 s"
+
+  jobManager:
+    resource:
+      cpu: 1
+      memory: "2048m"
+
+  taskManager:
+    resource:
+      cpu: 1
+      memory: "2048m"
+
+  job:
+    jarURI: local:///opt/flink/lib/flink-python-2.2.0.jar
+    entryClass: org.apache.flink.client.python.PythonDriver
+    args:
+      - "-py"
+      - /opt/flink/usrlib/outlier-detection/pipeline.py
+      - "-pyfs"
+      - /opt/flink/usrlib/outlier-detection
+      - --source
+      - kafka
+      - --kafka-bootstrap-servers
+      - outlier-kafka-kafka-bootstrap:9092
+      - --kafka-topic
+      - line
+      - --kafka-group-id
+      - outlier-detection
+      - --kafka-connector-jar
+      - /opt/flink/lib/flink-sql-connector-kafka.jar
+      - --kafka-output-topic
+      - outlier-scores
+      - --checkpoint-dir
+      - file:///tmp/outlier-detection/checkpoints
+    parallelism: 1
+    upgradeMode: stateless
+    state: running

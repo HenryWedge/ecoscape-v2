@@ -19,12 +19,17 @@ from processmining.data_models import (
 )
 
 from pyflink.common import Configuration, Types, WatermarkStrategy, Duration
-from pyflink.common.serialization import Encoder, SimpleStringSchema
+from pyflink.common.serialization import SimpleStringSchema
 from pyflink.common.watermark_strategy import TimestampAssigner
 from pyflink.datastream import StreamExecutionEnvironment
 from pyflink.datastream.checkpointing_mode import CheckpointingMode
-from pyflink.datastream.connectors.kafka import KafkaOffsetsInitializer, KafkaSource
-from pyflink.datastream.connectors.file_system import FileSink, OutputFileConfig
+from pyflink.datastream.connectors.kafka import (
+    DeliveryGuarantee,
+    KafkaOffsetsInitializer,
+    KafkaRecordSerializationSchema,
+    KafkaSink,
+    KafkaSource,
+)
 from pyflink.datastream.execution_mode import RuntimeExecutionMode
 from pyflink.datastream.functions import (
     KeyedBroadcastProcessFunction,
@@ -361,16 +366,17 @@ def _get_kafka_source(bootstrap_servers, topic, group_id):
         .build()
     )
 
-def _get_sink(output_path):
-    output_file_config = (
-        OutputFileConfig.builder()
-        .with_part_prefix("scores")
-        .with_part_suffix(".jsonl")
-        .build()
-    )
+def _get_kafka_sink(bootstrap_servers, topic):
     return (
-        FileSink.for_row_format(output_path, Encoder.simple_string_encoder("UTF-8"))
-        .with_output_file_config(output_file_config)
+        KafkaSink.builder()
+        .set_bootstrap_servers(bootstrap_servers)
+        .set_record_serializer(
+            KafkaRecordSerializationSchema.builder()
+            .set_topic(topic)
+            .set_value_serialization_schema(SimpleStringSchema())
+            .build()
+        )
+        .set_delivery_guarantee(DeliveryGuarantee.AT_LEAST_ONCE)
         .build()
     )
 
@@ -385,17 +391,18 @@ class ModelUpdateTimestampAssigner(TimestampAssigner):
 
 def run_pipeline(
     input_path,
-    output_path,
     checkpoint_dir,
     max_approx_error,
     source_type="kafka",
     kafka_bootstrap_servers="192.168.49.2:32090",
     kafka_topic="line",
     kafka_group_id="cc",
+    kafka_output_topic="outlier-scores",
     kafka_connector_jar="flink-sql-connector-kafka-5.0.0-2.2.jar",
 ):
     configuration = _get_configuration(checkpoint_dir)
     environment = _get_environment(configuration)
+    environment.add_jars(Path(kafka_connector_jar).resolve().as_uri())
 
     if source_type == "file":
         events = FileInput().read_ordered_events(input_path)
@@ -405,7 +412,6 @@ def run_pipeline(
         ]
         event_stream = environment.from_collection(event_data)
     else:
-        environment.add_jars(Path(kafka_connector_jar).resolve().as_uri())
         kafka_source = _get_kafka_source(
             kafka_bootstrap_servers, kafka_topic, kafka_group_id
         )
@@ -463,7 +469,7 @@ def run_pipeline(
         .set_parallelism(CONFORMANCE_SHARD_COUNT)
         .key_by(lambda _score: "global", key_type=Types.STRING())
         .process(CollectLatestScoresOperator(), output_type=Types.STRING())
-        .sink_to(_get_sink(output_path))
+        .sink_to(_get_kafka_sink(kafka_bootstrap_servers, kafka_output_topic))
     )
     environment.execute("conformance-checking-outlier-detection")
 
@@ -482,9 +488,9 @@ def main():
         help="Path to the Kafka connector JAR compatible with the Flink runtime",
     )
     parser.add_argument(
-        "--output",
-        default="output",
-        help="Output directory for JSONL part files"
+        "--kafka-output-topic",
+        default="outlier-scores",
+        help="Kafka topic for cumulative score snapshots",
     )
     parser.add_argument(
         "--checkpoint-dir",
@@ -495,7 +501,7 @@ def main():
         "--max-approx-error",
         type=float,
         default=DEFAULT_MAX_APPROX_ERROR,
-        help="Lossy-counting approximation error (default: 0.05)",
+        help="Lossy-counting approximation error (default: 0.01)",
     )
     args = parser.parse_args()
     if not 0 < args.max_approx_error <= 1:
@@ -512,19 +518,24 @@ def main():
         for argument, value in kafka_arguments.items():
             if not value:
                 parser.error(f"{argument} is required when --source kafka")
-        if not Path(args.kafka_connector_jar).is_file():
-            parser.error(f"Kafka connector JAR does not exist: {args.kafka_connector_jar}")
+
+    if not args.kafka_bootstrap_servers:
+        parser.error("--kafka-bootstrap-servers is required for the Kafka sink")
+    if not args.kafka_connector_jar:
+        parser.error("--kafka-connector-jar is required for the Kafka sink")
+    if not Path(args.kafka_connector_jar).is_file():
+        parser.error(f"Kafka connector JAR does not exist: {args.kafka_connector_jar}")
 
     run_pipeline(
         args.input,
-        args.output,
         args.checkpoint_dir,
         args.max_approx_error,
-        #source_type=args.source,
-        #kafka_bootstrap_servers=args.kafka_bootstrap_servers,
-        #kafka_topic=args.kafka_topic,
-        #kafka_group_id=args.kafka_group_id,
-        #kafka_connector_jar=args.kafka_connector_jar,
+        source_type=args.source,
+        kafka_bootstrap_servers=args.kafka_bootstrap_servers,
+        kafka_topic=args.kafka_topic,
+        kafka_group_id=args.kafka_group_id,
+        kafka_output_topic=args.kafka_output_topic,
+        kafka_connector_jar=args.kafka_connector_jar,
     )
 
 if __name__ == "__main__":

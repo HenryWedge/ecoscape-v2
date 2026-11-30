@@ -1,0 +1,35 @@
+apiVersion: k6.io/v1alpha1
+kind: TestRun
+metadata:
+  name: kafka-matrix
+  namespace: kafka
+spec:
+  script:
+    configMap:
+      name: k6-kafka-matrix # synced by loadgen/sync-configmaps.sh
+      file: kafka-matrix.js
+  parallelism: 4
+  cleanup: "post"
+  separate: true
+  # namespace=k6 prefixes every metric with k6_.
+  arguments: "-o prometheus=namespace=k6"
+  ports:
+    - name: prometheus
+      containerPort: 5656 # xk6-prometheus default; the PodMonitor uses the name
+  runner:
+    image: ghcr.io/christopherkonkel/k6:0.6
+    imagePullPolicy: IfNotPresent
+    serviceAccountName: k6-operator
+    env:
+      - name: KAFKA_BROKERS
+        valueFrom:
+          configMapKeyRef:
+            name: kafka-config
+            key: bootstrap-servers
+      - name: KAFKA_TOPIC
+        valueFrom:
+          configMapKeyRef:
+            name: kafka-config
+            key: topic
+  starter:
+    serviceAccountName: k6-operator

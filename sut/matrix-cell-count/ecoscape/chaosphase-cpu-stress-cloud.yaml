@@ -1,0 +1,13 @@
+apiVersion: ecoscape.cau-se.de/v1alpha1
+kind: ChaosPhase
+metadata:
+  name: matrix-cell-count-cpu-stress-cloud
+  namespace: default
+spec:
+  topologyRef:
+    name: matrix-cell-count-two-zone
+  faults:
+    - type: CPUStress
+      zones: [cloud]
+      workers: 2
+      load: 80

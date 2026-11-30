@@ -1,0 +1,9 @@
+# Single source of truth for the versions of this workspace.
+# deprecated, most versions are now managed by the overlaying ecoscape helm chart.
+FLINK_VERSION=2.2.1
+FLINK_OPERATOR_VERSION=1.15.0
+CERT_MANAGER_VERSION=v1.16.2
+STRIMZI_VERSION=1.2.0
+KAFKA_VERSION=4.3.1
+K6_VERSION=3.14.0
+IMAGE_TAG=0.6

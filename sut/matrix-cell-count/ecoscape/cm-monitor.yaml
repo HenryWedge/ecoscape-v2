@@ -1,0 +1,115 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: matrix-cell-count-two-zone-monitor
+  namespace: default
+data:
+  # The PodMonitors carry "release: ecoscape-operator": the Prometheus of the
+  # ecoscape-operator release selects PodMonitors by that label. Its
+  # podMonitorSelector is set to {} in the chart values, which Helm treats as
+  # falsy, so kube-prometheus-stack falls back to
+  # podMonitorSelectorNilUsesHelmValues and renders
+  # matchLabels.release=<release name>. An unlabelled PodMonitor is ignored.
+  01-flink-metrics-podmonitor.yaml: |
+    apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata:
+      name: flink-metrics
+      namespace: matrix-cell-count-two-zone-cloud
+      labels:
+        release: ecoscape-operator
+    spec:
+      selector:
+        matchLabels:
+          app: demo-pipeline
+      namespaceSelector:
+        matchNames:
+          - matrix-cell-count-two-zone-cloud
+      podMetricsEndpoints:
+        - port: metrics
+          path: /metrics
+          interval: 10s
+  # The Flink operator runs in the ecoscape-operator release (namespace
+  # ecoscape-system) and the chart sets nameOverride=flink, so its pod label is
+  # "app.kubernetes.io/name: flink", not "flink-kubernetes-operator".
+  #
+  # The "metrics" port (9999) and the Prometheus reporter bound to it are
+  # enabled by flink.metrics.port / flink.defaultConfiguration in the
+  # ecoscape-operator values; without those the port does not exist and this
+  # PodMonitor has no target.
+  02-flink-operator-metrics-podmonitor.yaml: |
+    apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata:
+      name: flink-operator-metrics
+      namespace: ecoscape-system
+      labels:
+        release: ecoscape-operator
+    spec:
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: flink
+      namespaceSelector:
+        matchNames:
+          - ecoscape-system
+      podMetricsEndpoints:
+        - port: metrics
+          path: /metrics
+          # The autoscaler evaluates once per 30 s reconcile cycle.
+          interval: 30s
+  # The Kafka cluster of the ecoscape-operator release is "kafka" in namespace
+  # kafka (infraKafka), so the exporter pod labels are "kafka" and
+  # "kafka-kafka-exporter" - not the standalone "demo-kafka" names.
+  03-kafka-exporter-podmonitor.yaml: |
+    apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata:
+      name: kafka-exporter
+      namespace: kafka
+      labels:
+        release: ecoscape-operator
+    spec:
+      selector:
+        matchLabels:
+          strimzi.io/cluster: kafka
+          strimzi.io/name: kafka-kafka-exporter
+      namespaceSelector:
+        matchNames:
+          - kafka
+      podMetricsEndpoints:
+        - port: tcp-prometheus
+          path: /metrics
+          interval: 15s
+          relabelings:
+            # Map strimzi.io/* pod labels to metric labels (strimzi.io/cluster ->
+            # strimzi_io_cluster), as in the official Strimzi example.
+            - action: labelmap
+              regex: __meta_kubernetes_pod_label_(strimzi_io_.+)
+              replacement: $1
+            - sourceLabels: [__meta_kubernetes_namespace]
+              targetLabel: namespace
+            - sourceLabels: [__meta_kubernetes_pod_name]
+              targetLabel: kubernetes_pod_name
+  # The k6 TestRun runs in the edge zone (the producer side), so the runner
+  # pods are there and not in the kafka namespace.
+  04-k6-podmonitor.yaml: |
+    apiVersion: monitoring.coreos.com/v1
+    kind: PodMonitor
+    metadata:
+      name: k6-test-pods
+      namespace: matrix-cell-count-two-zone-edge
+      labels:
+        release: ecoscape-operator
+    spec:
+      namespaceSelector:
+        matchNames:
+          - matrix-cell-count-two-zone-edge
+      selector:
+        matchLabels:
+          app: k6
+          runner: "true"
+      podMetricsEndpoints:
+        - port: prometheus
+          interval: 10s
+          path: /metrics

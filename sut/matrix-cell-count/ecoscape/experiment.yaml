@@ -1,0 +1,70 @@
+apiVersion: ecoscape.cau-se.de/v1alpha1
+kind: Experiment
+metadata:
+  name: matrix-cell-count-two-zone-delay
+  namespace: default
+spec:
+  topologyRef:
+    name: matrix-cell-count-two-zone
+  chaosPhaseRef:
+    name: matrix-cell-count-cpu-stress-cloud
+
+  duration:
+    topologyDelay: 20
+    loadDelay: 60
+    chaosDelay: 60
+    measurementDuration: 300
+    repetitions: 1
+    pauseBetweenRepetitions: 90
+
+  manifests:
+    sut:
+      configMapRef:
+        name: matrix-cell-count-two-zone-sut
+    load:
+      configMapRef:
+        name: matrix-cell-count-two-zone-load
+    monitor:
+      configMapRef:
+        name: matrix-cell-count-two-zone-monitor
+
+  prometheus:
+    url: "http://prometheus-operated.ecoscape-system.svc:9090"
+    queryTimeoutSeconds: 10
+
+  slos:
+    - name: sink-ingest-rate
+      displayName: "Sink Ingest Rate"
+      description: "Records per second arriving at the discard sink."
+      query: "flink_taskmanager_job_task_operator_numRecordsInPerSecond"
+      threshold: 750.0
+      thresholdDirection: GreaterThanOrEqual
+      isBiggerBetter: true
+      weight: 1.0
+
+    # - name: oc-accuracy
+    #   displayName: "Object Classifier Accuracy"
+    #   description: "Ratio of exact label matches over all processed messages."
+    #   query: 'sum(rate(object_classifier_matches_total{namespace="object-classifier-two-zone-cloud"}[15s])) / clamp_min(sum(rate(object_classifier_messages_total{namespace="object-classifier-two-zone-cloud"}[15s])), 1)'
+    #   threshold: 0.60
+    #   thresholdDirection: GreaterThanOrEqual
+    #   isBiggerBetter: true
+    #   weight: 0.25
+    #
+    # - name: oc-p95-e2e-latency
+    #   displayName: "Object Classifier P95 End-to-End Latency"
+    #   description: "95th percentile end-to-end latency in seconds."
+    #   query: 'histogram_quantile(0.95, sum by (le) (rate(object_classifier_end_to_end_latency_seconds_bucket{namespace="object-classifier-two-zone-cloud"}[15s])))'
+    #   threshold: 3.0
+    #   thresholdDirection: LessThanOrEqual
+    #   isBiggerBetter: false
+    #   weight: 0.25
+    #
+    # - name: oc-error-rate
+    #   displayName: "Object Classifier Processing Error Rate"
+    #   description: "Processing errors normalized by processed message rate."
+    #   query: 'sum(rate(object_classifier_processing_errors_total{namespace="object-classifier-two-zone-cloud"}[15s])) / clamp_min(sum(rate(object_classifier_messages_total{namespace="object-classifier-two-zone-cloud"}[15s])), 1)'
+    #   threshold: 0.05
+    #   thresholdDirection: LessThanOrEqual
+    #   isBiggerBetter: false
+    #   weight: 0.25

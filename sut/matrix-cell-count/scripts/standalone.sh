@@ -14,7 +14,8 @@
 #   up <flink|keda> [--no-load]  deploy SUT + monitor, wait until the SUT
 #                                is ready, then start the k6 load
 #   load <flink|keda>            (re)start the k6 TestRun
-#   down                         delete everything of both backends
+#   down [--load-only]           delete everything of both backends, or with
+#                                --load-only just the k6 load (SUT keeps running)
 #   status                       show the deployed objects
 #   render <flink|keda> [SET]    print the manifests (SET: sut, monitor, load)
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
@@ -133,6 +134,7 @@ cmd_up() {
 $backend running standalone.
   status:     ./scripts/standalone.sh status
   restart k6: ./scripts/standalone.sh load $backend
+  stop k6:    ./scripts/standalone.sh down --load-only
   remove:     ./scripts/standalone.sh down
 TXT
   if [ "$backend" = flink ]; then
@@ -146,12 +148,20 @@ cmd_load() {
 }
 
 cmd_down() {
-  local backend set
-  log "Deleting both backends, their monitors and the load"
+  local backend set sets="load monitor sut"
+  case "${1:-}" in
+    "") log "Deleting both backends, their monitors and the load" ;;
+    --load-only)
+      # The TestRun owns its runner pods, so deleting it stops k6; the SUT,
+      # its monitors and the topic (with any backlog) stay.
+      sets=load
+      log "Deleting the k6 load (the SUT keeps running)" ;;
+    *) die "unknown option for down: '$1' (try --Help)" ;;
+  esac
   # Load first, so k6 stops producing before the consumers go away.
   # --ignore-not-found does not cover a kind whose CRD is not installed
   # (e.g. ScaledObject without keda), so a failure must not stop the rest.
-  for set in load monitor sut; do
+  for set in $sets; do
     for backend in flink keda; do
       manifests "$backend" "$set" | k delete -f - --ignore-not-found \
         || log "some $backend/$set objects could not be deleted (see above)"
@@ -181,7 +191,7 @@ command="${1:-}"
 case "$command" in
   up)     cmd_up "$@" ;;
   load)   cmd_load "$@" ;;
-  down)   cmd_down ;;
+  down)   cmd_down "$@" ;;
   status) cmd_status ;;
   render) cmd_render "$@" ;;
   *)      usage 1 ;;

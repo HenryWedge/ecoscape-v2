@@ -1,0 +1,34 @@
+{{- /*
+The queue-length recording rules - ../k8s/05-kafka-recording-rules.yaml.
+
+They turn the Kafka Exporter's per-partition lag into queue-length series for
+the Grafana dashboard of the monitoring stack (the dashboard itself is not part
+of this setup).
+
+The PrometheusRule needs the monitoring.coreos.com CRDs and the label selected
+by the Prometheus of the ecoscape-operator release (see
+prometheus.recordingRules.labels); both come from the outer tooling.
+*/}}
+{{- if .Values.prometheus.recordingRules.create }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Values.prometheus.recordingRules.name }}
+  namespace: {{ include "ecoscape-infra.kafkaNamespace" . }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+    {{- with .Values.prometheus.recordingRules.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: kafka-queue-length
+      interval: {{ .Values.prometheus.recordingRules.interval }}
+      rules:
+        # Lag summed over partitions, per consumer group and topic.
+        - record: kafka:consumergroup_lag:sum
+          expr: sum by (strimzi_io_cluster, consumergroup, topic) (kafka_consumergroup_lag)
+        # Total queue length per consumer group.
+        - record: kafka_queue_length
+          expr: sum by (strimzi_io_cluster, consumergroup) (kafka_consumergroup_lag)
+{{- end }}

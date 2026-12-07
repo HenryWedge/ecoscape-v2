@@ -1,0 +1,5 @@
+# Pinned so an image rebuild cannot change the measured behaviour; librdkafka
+# keeps fetching off the GIL and orjson is ~5x the stdlib on this payload.
+confluent-kafka==2.16.2
+orjson==3.13.0
+prometheus-client==0.26.0

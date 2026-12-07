@@ -21,6 +21,10 @@ spec:
     sut:
       configMapRef:
         name: matrix-cell-count-two-zone-sut
+    # Applied before load, so the k6 script ConfigMap exists before the TestRun.
+    infra:
+      configMapRef:
+        name: matrix-cell-count-two-zone-infra
     load:
       configMapRef:
         name: matrix-cell-count-two-zone-load

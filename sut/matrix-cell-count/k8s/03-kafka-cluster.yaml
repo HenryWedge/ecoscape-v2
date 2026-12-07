@@ -1,0 +1,52 @@
+# Single-node Kafka (KRaft). Clients connect to
+# demo-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual-role
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: demo-kafka
+spec:
+  replicas: 1
+  roles:
+    - controller
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: 10Gi
+        deleteClaim: true
+        kraftMetadata: shared
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: demo-kafka
+  namespace: kafka
+spec:
+  kafka:
+    version: 4.3.1
+    metadataVersion: 4.3-IV0
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      # Single node: replication factors and min-ISR must be 1.
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      default.replication.factor: 1
+      min.insync.replicas: 1
+  # Kafka Exporter: consumer-group lag on port 9404 (the source of the
+  # queue-length metrics aggregated in k8s/05-kafka-recording-rules.yaml).
+  kafkaExporter:
+    groupRegex: ".*"
+  # Provides the Topic operator, which reconciles the KafkaTopic CR.
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}

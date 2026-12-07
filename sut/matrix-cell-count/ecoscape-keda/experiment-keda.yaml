@@ -1,0 +1,53 @@
+# The counterpart of experiment.yaml with the SUT as the only variable; same
+# topology, chaos phase, durations and load. Run the two separately.
+apiVersion: ecoscape.cau-se.de/v1alpha1
+kind: Experiment
+metadata:
+  name: matrix-cell-count-two-zone-delay
+  namespace: default
+spec:
+  topologyRef:
+    name: matrix-cell-count-two-zone
+  chaosPhaseRef:
+    name: matrix-cell-count-cpu-stress-cloud
+
+  # Unchanged from experiment.yaml - comparability depends on it.
+  duration:
+    topologyDelay: 20
+    loadDelay: 60
+    chaosDelay: 60
+    measurementDuration: 300
+    repetitions: 1
+    pauseBetweenRepetitions: 90
+
+  manifests:
+    sut:
+      configMapRef:
+        name: matrix-cell-count-two-zone-sut
+    # Applied before load, so the k6 script ConfigMap exists before the TestRun.
+    infra:
+      configMapRef:
+        name: matrix-cell-count-two-zone-infra
+    # The load is backend independent and is reused as is.
+    load:
+      configMapRef:
+        name: matrix-cell-count-two-zone-load
+    monitor:
+      configMapRef:
+        name: matrix-cell-count-two-zone-monitor
+
+  prometheus:
+    url: "http://prometheus-operated.ecoscape-system.svc:9090"
+    queryTimeoutSeconds: 10
+
+  slos:
+    # The Flink SLO at the same threshold; rate() is per series so pods removed
+    # by KEDA do not step the total down. Caveat in python-demo/README.md.
+    - name: sink-ingest-rate
+      displayName: "Sink Ingest Rate"
+      description: "Records per second arriving at the discard sink."
+      query: 'sum(rate(matrix_records_total{namespace="matrix-cell-count-two-zone-cloud"}[1m]))'
+      threshold: 750.0
+      thresholdDirection: GreaterThanOrEqual
+      isBiggerBetter: true
+      weight: 1.0

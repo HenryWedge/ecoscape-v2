@@ -1,0 +1,54 @@
+The SUT-specific infrastructure of matrix-cell-count is installed as the
+release {{ .Release.Name }} (namespace {{ .Release.Namespace }}).
+
+The operators, the Kafka cluster and the monitoring stack come from the outer
+ecoscape-operator release in ecoscape-system; the zone namespaces come from the
+Topology reconciler. This chart creates no namespace, it only adds what neither
+of them creates:
+
+  Flink job ServiceAccount/RBAC          {{ include "ecoscape-infra.cloudNamespace" . }}/{{ .Values.flink.jobServiceAccount.name }}
+  kafka-config ConfigMap                 {{ include "ecoscape-infra.cloudNamespace" . }} and {{ include "ecoscape-infra.edgeNamespace" . }}
+  k6 runner ServiceAccount/RBAC          {{ include "ecoscape-infra.edgeNamespace" . }}/{{ .Values.k6.rbac.serviceAccount }}
+  Kafka queue-length recording rules     {{ include "ecoscape-infra.kafkaNamespace" . }}/{{ .Values.prometheus.recordingRules.name }}
+
+Both SUT backends are served by the same objects above:
+
+  flink-demo   ../../ecoscape-flink/cm-sut.yaml   group {{ .Values.kafka.config.flinkGroup }}
+               scaled by the Flink operator's job autoscaler
+  python-demo  ../../ecoscape-keda/cm-sut.yaml     group {{ .Values.kafka.config.pythonGroup }}
+               scaled by KEDA; needs no ServiceAccount, the pods make no API calls
+
+Deploy only one of them at a time: they would otherwise be two consumer groups
+on the same topic and the queue-length panels aggregate per group.
+
+Check the installation:
+
+  # the Flink job RBAC in the cloud zone
+  kubectl -n {{ include "ecoscape-infra.cloudNamespace" . }} get sa,role,rolebinding
+  # the connection details (same content in both zones)
+  kubectl -n {{ include "ecoscape-infra.cloudNamespace" . }} get cm {{ .Values.kafka.config.name }} -o yaml
+  kubectl -n {{ include "ecoscape-infra.edgeNamespace" . }} get cm {{ .Values.kafka.config.name }} -o yaml
+  # the k6 runner RBAC in the edge zone
+  kubectl -n {{ include "ecoscape-infra.edgeNamespace" . }} get sa {{ .Values.k6.rbac.serviceAccount }}
+  # the recording rules (the label must match the Prometheus ruleSelector)
+  kubectl -n {{ include "ecoscape-infra.kafkaNamespace" . }} get prometheusrule {{ .Values.prometheus.recordingRules.name }} --show-labels
+
+Prerequisites, provided by the outer tooling and not checked by this chart:
+
+  * the ecoscape-operator release (cert-manager, the Flink/Strimzi/k6 operators,
+    the Kafka cluster "kafka" in {{ include "ecoscape-infra.kafkaNamespace" . }}, the monitoring stack)
+  * for the KEDA backend: the KEDA operator, running with Prometheus metrics
+    enabled (Helm: prometheus.operator.enabled=true), otherwise the keda_*
+    series the autoscaler panels use are never exported
+  * the zone namespaces {{ include "ecoscape-infra.cloudNamespace" . }}
+    and {{ include "ecoscape-infra.edgeNamespace" . }},
+    created by the Topology reconciler
+  * the monitoring.coreos.com CRDs and a Prometheus whose ruleSelector matches
+    {{- toYaml .Values.prometheus.recordingRules.labels | nindent 4 }}
+
+Remove the release with:
+
+  helm uninstall {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+
+This removes only the objects listed above. The namespaces belong to the
+ecoscape-operator and the Topology and are not touched.

@@ -29,13 +29,13 @@ affinity: {}
 podAnnotations: {}
 
 nameOverride: ""
-fullnameOverride: ""
+fullnameOverride: "ecoscape-operator"
 
 prometheus:
   enabled: true
 
   grafana:
-    enabled: false
+    enabled: true
 
   alertmanager:
     enabled: false
@@ -62,14 +62,20 @@ prometheus:
           kubernetes_sd_configs:
             - role: pod
           relabel_configs:
-            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            - source_labels:
+                [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
               action: keep
               regex: "true"
-            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            - source_labels:
+                [__meta_kubernetes_pod_annotation_prometheus_io_path]
               action: replace
               target_label: __metrics_path__
               regex: (.+)
-            - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            - source_labels:
+                [
+                  __address__,
+                  __meta_kubernetes_pod_annotation_prometheus_io_port,
+                ]
               action: replace
               regex: "([^:]+)(?::\\d+)?;(\\d+)"
               replacement: "$1:$2"
@@ -124,6 +130,8 @@ chaosMesh:
   enabled: true
 
   chaosDaemon:
+    runtime: containerd
+    socketPath: /run/k3s/containerd/containerd.sock
     resources:
       requests:
         cpu: 50m
@@ -156,7 +164,7 @@ chaosMesh:
         memory: 64Mi
 
 strimzi:
-  enabled: false
+  enabled: true
   replicas: 1
   watchAnyNamespace: true
   createGlobalResources: true
@@ -169,7 +177,7 @@ strimzi:
       cpu: 500m
       memory: 512Mi
 
-k6operatorEnabled: false
+k6operatorEnabled: true
 
 k6operator:
   namespace:
@@ -180,16 +188,46 @@ kedaOperator:
   clusterDomain: cluster.local.
 
 flink:
-  enabled: false
+  enabled: true
   nameOverride: flink
 
+  # Opens the "metrics" container port on the operator pod. The chart leaves
+  # this empty by default, in which case the pod exposes no metrics port and a
+  # PodMonitor targeting it can never bind.
+  metrics:
+    port: 9999
+
+  # The port alone only opens the port - the operator also needs a reporter
+  # bound to it. These keys are commented out in the chart's shipped
+  # conf/config.yaml, so the flat dotted form below adds them without creating
+  # a duplicate key (which Flink's strict YAML parser would reject).
+  # The other entries are the chart defaults, repeated because setting this
+  # key replaces the default block as a whole.
+  defaultConfiguration:
+    create: true
+    append: true
+    flink-conf.yaml: |+
+      kubernetes.operator.metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+      kubernetes.operator.metrics.reporter.prom.port: 9999
+
+      kubernetes.operator.metrics.reporter.slf4j.factory.class: org.apache.flink.metrics.slf4j.Slf4jReporterFactory
+      kubernetes.operator.metrics.reporter.slf4j.interval: 5 MINUTE
+
+      # The reconcile interval doubles as the autoscaler's backlog sampling
+      # cadence, so it has to match what the FlinkDeployment in cm-sut.yaml is
+      # tuned for: job.autoscaler.metrics.window is 5 min and the comment there
+      # requires a window of at least 10 samples, i.e. 30 s per sample. The
+      # flink-operator-metrics PodMonitor scrapes at the same 30 s.
+      kubernetes.operator.reconcile.interval: 30 s
+      kubernetes.operator.observer.progress-check.interval: 5 s
+
 cert-manager:
-  enabled: false
+  enabled: true
   crds:
     enabled: true
 
 infraKafka:
-  enabled: false
+  enabled: true
   clusters:
     - name: kafka
       namespace: kafka

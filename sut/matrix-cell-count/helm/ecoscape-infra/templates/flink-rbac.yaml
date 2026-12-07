@@ -1,0 +1,55 @@
+{{- /*
+The job ServiceAccount of the Flink operator, in the cloud zone namespace (the
+namespace of the FlinkDeployments).
+
+The flink-kubernetes-operator chart creates the "flink" ServiceAccount, Role and
+RoleBinding in the namespace of its release only (here: ecoscape-system, and
+watchNamespaces is empty). A FlinkDeployment in another namespace needs its own
+copy; the workload sets "spec.serviceAccount: flink".
+
+The rules are the "flink" job role of the operator chart (1.16.1): the
+JobManager creates/updates the TaskManager pods and configmaps and manages the
+deployments of the job.
+*/}}
+{{- if .Values.flink.jobServiceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.flink.jobServiceAccount.name }}
+  namespace: {{ include "ecoscape-infra.cloudNamespace" . }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+{{- end }}
+{{- if .Values.flink.jobRbac.create }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Values.flink.jobRbac.roleName }}
+  namespace: {{ include "ecoscape-infra.cloudNamespace" . }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/finalizers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Values.flink.jobRbac.roleBindingName }}
+  namespace: {{ include "ecoscape-infra.cloudNamespace" . }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Values.flink.jobRbac.roleName }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.flink.jobServiceAccount.name }}
+    namespace: {{ include "ecoscape-infra.cloudNamespace" . }}
+{{- end }}

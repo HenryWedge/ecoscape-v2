@@ -1,0 +1,38 @@
+{{- /*
+The connection details of the Kafka cluster - ../k8s/01-kafka-config.yaml.
+
+One copy per namespace: configMapKeyRef only resolves in the pod's namespace.
+The consumers read it in the cloud zone, the k6 producer in the edge zone. Keep
+the copies identical.
+
+Both SUT backends consume from here: the Flink job (cm-sut-flink.yaml) and the
+Python job of the KEDA backend (cm-sut-keda.yaml). The two consumer group keys
+are consumed by whichever backend is deployed; the unused one is inert.
+*/}}
+{{- if .Values.kafka.config.create }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.kafka.config.name }}
+  namespace: {{ include "ecoscape-infra.cloudNamespace" . }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+data:
+  bootstrap-servers: {{ .Values.kafka.config.bootstrapServers | quote }}
+  topic: {{ .Values.kafka.config.topic | quote }}
+  flink-group: {{ .Values.kafka.config.flinkGroup | quote }}
+  python-group: {{ .Values.kafka.config.pythonGroup | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.kafka.config.name }}
+  namespace: {{ include "ecoscape-infra.edgeNamespace" . }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+data:
+  bootstrap-servers: {{ .Values.kafka.config.bootstrapServers | quote }}
+  topic: {{ .Values.kafka.config.topic | quote }}
+  flink-group: {{ .Values.kafka.config.flinkGroup | quote }}
+  python-group: {{ .Values.kafka.config.pythonGroup | quote }}
+{{- end }}

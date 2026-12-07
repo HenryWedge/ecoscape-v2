@@ -1,0 +1,49 @@
+{{- /*
+The RBAC of the k6 TestRun - ../k8s/04-k6-rbac.yaml.
+
+The ServiceAccount for the k6 TestRun runner and starter pods, in the edge zone
+namespace (the producer side). The k6 operator's own manager ServiceAccount is
+"k6-operator-controller"; the ServiceAccount below is the one the TestRun
+manifests set as runner/starter serviceAccountName.
+*/}}
+{{- if .Values.k6.rbac.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.k6.rbac.serviceAccount }}
+  namespace: {{ include "ecoscape-infra.edgeNamespace" . }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Values.k6.rbac.serviceAccount }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["k6.io"]
+    resources: ["testruns"]
+    verbs: ["create", "get", "list", "watch", "delete", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["create", "get", "list", "watch", "delete", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Values.k6.rbac.serviceAccount }}
+  labels:
+    {{- include "ecoscape-infra.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Values.k6.rbac.serviceAccount }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.k6.rbac.serviceAccount }}
+    namespace: {{ include "ecoscape-infra.edgeNamespace" . }}
+{{- end }}

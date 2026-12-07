@@ -1,0 +1,173 @@
+---
+# The same workload as cm-sut-flink.yaml, scaled by KEDA instead of the Flink
+# job autoscaler. Deploy only one of the two: one topic, one consumer group.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: matrix-cell-count-two-zone-sut
+  namespace: default
+data:
+  # Identical to the Flink variant, so both backends see the same topic geometry.
+  01-kafka-topic.yaml: |
+    apiVersion: kafka.strimzi.io/v1
+    kind: KafkaTopic
+    metadata:
+      name: ml-input
+      namespace: kafka
+      labels:
+        strimzi.io/cluster: kafka
+    spec:
+      partitions: 100
+      replicas: 1
+
+  # No ServiceAccount: the pods never call the Kubernetes API, and KEDA scales
+  # them from outside under its own identity.
+  02-python-pipeline.yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: demo-pipeline-python
+      namespace: matrix-cell-count-two-zone-cloud
+      labels:
+        app: demo-pipeline-python
+    spec:
+      # Only the starting point; the HPA owns the count from the first poll on.
+      replicas: 2
+      selector:
+        matchLabels:
+          app: demo-pipeline-python
+      template:
+        metadata:
+          labels:
+            app: demo-pipeline-python
+            # Chaos Mesh selector of the ecoscape operator; without it the
+            # CPUStress phase matches no pod and the run is undisturbed.
+            ecoscape: "true"
+        spec:
+          # Enough for the 1 s poll timeout plus commit and LeaveGroup; a
+          # SIGKILLed pod strands its partitions for session.timeout.ms (45 s).
+          terminationGracePeriodSeconds: 30
+          containers:
+            - name: matrix-count
+              image: ghcr.io/christopherkonkel/python-demo:0.6
+              imagePullPolicy: IfNotPresent
+              ports:
+                - name: metrics
+                  containerPort: 9249
+              env:
+                - name: KAFKA_BROKERS
+                  valueFrom:
+                    configMapKeyRef:
+                      name: kafka-config
+                      key: bootstrap-servers
+                - name: KAFKA_TOPIC
+                  valueFrom:
+                    configMapKeyRef:
+                      name: kafka-config
+                      key: topic
+                # Must differ from the Flink group and match the ScaledObject
+                # trigger below.
+                - name: KAFKA_GROUP
+                  valueFrom:
+                    configMapKeyRef:
+                      name: kafka-config
+                      key: python-group
+                # Bounds how stale the lag KEDA scales on can be.
+                - name: KAFKA_COMMIT_INTERVAL_MS
+                  value: "5000"
+                - name: CONSUME_BATCH_SIZE
+                  value: "500"
+                - name: CONSUME_POLL_TIMEOUT_SECONDS
+                  value: "1.0"
+                - name: METRICS_PORT
+                  value: "9249"
+                - name: LOG_LEVEL
+                  value: "INFO"
+              # The zone ResourceQuota requires all three limits. At 12 replicas
+              # this is 6000m / 12Gi / 24Gi against a quota of 8000m / 16Gi / 200Gi.
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "512Mi"
+                  ephemeral-storage: "1Gi"
+                limits:
+                  cpu: "500m"
+                  memory: "1Gi"
+                  ephemeral-storage: "2Gi"
+              readinessProbe:
+                httpGet:
+                  path: /metrics
+                  port: metrics
+                initialDelaySeconds: 5
+                periodSeconds: 10
+              livenessProbe:
+                httpGet:
+                  path: /metrics
+                  port: metrics
+                initialDelaySeconds: 15
+                periodSeconds: 20
+
+  # The remediation strategy under test; KEDA derives the HPA
+  # "keda-hpa-demo-pipeline-python" from this.
+  03-python-scaledobject.yaml: |
+    apiVersion: keda.sh/v1alpha1
+    kind: ScaledObject
+    metadata:
+      name: demo-pipeline-python
+      namespace: matrix-cell-count-two-zone-cloud
+    spec:
+      scaleTargetRef:
+        apiVersion: apps/v1
+        kind: Deployment
+        name: demo-pipeline-python
+
+      # Matches the Flink operator's 30 s reconcile interval, so neither
+      # autoscaler gets a finer view of the queue.
+      pollingInterval: 30
+      # Only applies to scaling to zero, which minReplicaCount rules out.
+      cooldownPeriod: 300
+      # Mirrors the Flink job's parallelism: 2.
+      minReplicaCount: 2
+      # Cloud zone ResourceQuota ceiling; see the Deployment resources above.
+      maxReplicaCount: 12
+
+      advanced:
+        horizontalPodAutoscalerConfig:
+          behavior:
+            scaleUp:
+              # Mirrors job.autoscaler.stabilization.interval: 1 min.
+              stabilizationWindowSeconds: 60
+              selectPolicy: Max
+              policies:
+                - type: Pods
+                  value: 4
+                  periodSeconds: 30
+            scaleDown:
+              # Long on purpose: each removal rebalances the group, and a short
+              # window makes it oscillate while the chaos phase ramps.
+              stabilizationWindowSeconds: 300
+              selectPolicy: Min
+              policies:
+                - type: Pods
+                  value: 1
+                  periodSeconds: 60
+
+      triggers:
+        - type: kafka
+          # Makes the HPA compute ceil(totalLag / lagThreshold), independent of
+          # the current replica count.
+          metricType: AverageValue
+          metadata:
+            # Hardcoded: trigger metadata is read by the KEDA operator, not by a
+            # pod, so it cannot resolve a configMapKeyRef.
+            bootstrapServers: kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
+            topic: ml-input
+            consumerGroup: python-demo
+            # One extra pod per 5000 queued records, i.e. 5 s of backlog at the
+            # load generator's 1000 msg/s.
+            lagThreshold: "5000"
+            activationLagThreshold: "0"
+            # Must match the consumer's auto.offset.reset.
+            offsetResetPolicy: earliest
+            # Keeps KEDA clamping replicas at the partition count.
+            allowIdleConsumers: "false"

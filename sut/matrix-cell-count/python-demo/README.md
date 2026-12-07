@@ -1,0 +1,159 @@
+# python-demo — the KEDA backend of the matrix-cell-count SUT
+
+Same job as `flink-demo` (count the 0/1 cells of each matrix message from
+`ml-input`, discard the result), scaled by KEDA instead of the Flink job
+autoscaler. `main.py` ports `Main.java`, `record.py` ports `MlRecord.java`.
+
+| | `flink-demo` | `python-demo` |
+|---|---|---|
+| Parallelism unit | TaskManager slot | pod |
+| Scaled by | Flink job autoscaler | KEDA → HPA |
+| Rescale | adaptive scheduler, in place | pod add/remove + rebalance |
+| Offsets | checkpoint, 10 s | auto-commit, 5 s |
+| Group | `flink-demo` | `python-demo` |
+
+Run one backend at a time: both consume the same topic, and the Kafka Exporter
+aggregates lag per consumer group.
+
+## Build and deploy
+
+```bash
+./scripts/build-and-push.sh                    # flink-demo, python-demo, k6
+helm install ecoscape-infra ./helm/ecoscape-infra -n default
+kubectl apply -f ecoscape-keda/               # topology, chaosphase, cm-*, experiment
+```
+
+Bump `IMAGE_TAG` in `VERSION` *and* the `image:` in `ecoscape-keda/cm-sut.yaml`
+together; `imagePullPolicy: IfNotPresent` otherwise keeps the cached image.
+
+The parent `ecoscape-operator` release must be installed with
+`kedaOperator.enabled=true`, `flink.enabled=true`, `k6operatorEnabled=true`,
+`strimzi.enabled=true`, `infraKafka.enabled=true`, `cert-manager.enabled=true`
+— all default to `false`. Two further settings are **not** optional:
+
+```yaml
+kedaOperator:
+  enabled: true
+  prometheus:
+    operator:
+      enabled: true      # default false; without it every keda_* panel is empty
+```
+
+The parent chart's ClusterRole does not cover `keda.sh`, `flink.apache.org` or
+`k6.io`, so the operator cannot create a `ScaledObject`, `FlinkDeployment` or
+`TestRun` from a SUT ConfigMap. `ecoscape-infra` adds that binding
+(`operatorRbac.*`), assuming the parent's `fullnameOverride: ecoscape-operator`.
+
+The operator applies the manifest sets in the fixed order `sut → infra →
+monitor → load` but iterates the keys **within** a set in random order (Go map
+iteration). The k6 script ConfigMap therefore lives in `cm-infra.yaml` rather
+than next to the TestRun it belongs to, which is the only hard ordering
+dependency here.
+
+## Configuration
+
+Environment only, supplied by the Deployment in `ecoscape-keda/cm-sut.yaml`.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `KAFKA_BROKERS` | `demo-kafka-…:9092` | from `kafka-config` |
+| `KAFKA_TOPIC` | `ml-input` | from `kafka-config` |
+| `KAFKA_GROUP` | `python-demo` | must match the ScaledObject trigger |
+| `KAFKA_COMMIT_INTERVAL_MS` | `5000` | bounds how stale KEDA's lag can be |
+| `KAFKA_SESSION_TIMEOUT_MS` | `45000` | how long a dead pod keeps its partitions |
+| `KAFKA_MAX_POLL_INTERVAL_MS` | `300000` | liveness bound on the consume loop |
+| `CONSUME_BATCH_SIZE` | `500` | messages per `consume()` |
+| `CONSUME_POLL_TIMEOUT_SECONDS` | `1.0` | also bounds shutdown latency |
+| `METRICS_PORT` | `9249` | same port as the Flink job |
+| `LOG_LEVEL` | `INFO` | |
+
+Non-obvious client settings, all in `build_consumer_config`:
+
+- `enable.auto.commit=true` — commits create the group offsets that the Kafka
+  Exporter and the KEDA scaler both read; without them lag is undefined.
+- `enable.auto.offset.store=false` — store after counting, not on delivery.
+- `auto.offset.reset=earliest` — must match the trigger's `offsetResetPolicy`.
+- `partition.assignment.strategy=cooperative-sticky` — the eager default stops
+  every consumer on every scaling event, which would look like chaos damage.
+- `group.protocol=classic` — pinned; the default is becoming KIP-848, which
+  ignores the strategy above.
+
+## Metrics
+
+Native names on `:9249/metrics`, not `flink_*`: there are no operators or
+subtasks here, so those names would imply a structure that does not exist.
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `matrix_records_total` | counter | records consumed and processed |
+| `matrix_zeros_total` | counter | cells equal to 0 |
+| `matrix_ones_total` | counter | cells equal to 1 |
+| `matrix_malformed_records_total` | counter | records that failed to parse |
+| `matrix_consumer_assigned_partitions` | gauge | partitions on this pod |
+| `matrix_consumer_rebalances_total` | counter | rebalances seen by this pod |
+| `matrix_consumer_uptime_seconds` | gauge | seconds since this pod joined |
+
+### Dashboard mapping
+
+`grafana-dashboard-keda.json` mirrors `grafana-dashboard.json` row for row. The
+Kafka-queue and `k6_*` rows are identical in both — measured outside the SUT,
+they are the strict apples-to-apples part of the comparison.
+
+| Flink | Python + KEDA | |
+|---|---|---|
+| `..._numRecordsIn/OutPerSecond` | `sum(rate(matrix_records_total[1m]))` | exact; the pipeline does not filter, so every stage sees the same count |
+| `..._numRecordsIn/Out` | `sum(increase(matrix_records_total[$__range]))` | exact |
+| `..._matrix_zeros` / `_ones` | `matrix_zeros_total` / `matrix_ones_total` | exact |
+| `..._matrix_malformed_records` | `matrix_malformed_records_total` | exact (never charted by Flink) |
+| `AutoScaler_errors` | `keda_scaler_detail_errors_total` | close |
+| `AutoScaler_*_LAG_Current` | `keda_scaler_metrics_value` | close |
+| `AutoScaler_*_PARALLELISM_Current` | `kube_horizontalpodautoscaler_status_{current,desired}_replicas` | analogue: replicas, not parallelism |
+| `AutoScaler_scalings` | `changes(..._desired_replicas[$__range])` | analogue: KEDA has no scaling counter |
+| `TaskManagers up` | `count(count by (pod) (matrix_records_total))` | analogue: pods |
+| `flink_jobmanager_job_uptime` | `matrix_consumer_uptime_seconds` | weak: per pod, so it tracks the oldest replica |
+| — | `matrix_consumer_assigned_partitions` | KEDA-only: partition balance |
+| — | `matrix_consumer_rebalances_total` | KEDA-only: cost of each scaling event |
+| — | `keda_scaled_object_paused` | KEDA-only: scaling suspended |
+
+Two external sources must exist in the cluster:
+
+- `keda_*` — needs `prometheus.operator.enabled=true` on the KEDA release
+  (default `false`). It gates both the metrics flag and the container port
+  named `metrics`, so without it the PodMonitor yields no targets and the
+  panels stay silently empty.
+- `kube_horizontalpodautoscaler_*`, `kube_deployment_*` — kube-state-metrics.
+  Without it, current replicas can fall back to
+  `count(count by (pod) (matrix_records_total))`, but desired replicas — the
+  more interesting half — is unavailable.
+
+## Two pitfalls
+
+**Counters are per pod and vanish on scale-down.** Apply `rate()`/`increase()`
+per series *before* summing; they are counter-reset aware, a plain sum is not.
+
+```promql
+sum(matrix_zeros_total)            # WRONG: steps down on every scale-down
+sum(rate(matrix_zeros_total[1m]))  # RIGHT
+```
+
+Flink does not show this artefact (long-lived TaskManagers), so a naive sum
+would make this backend look like it lost data. Relatedly, a pod scraped fewer
+than twice contributes nothing to `rate()` — a reason not to shorten the 300 s
+scale-down window against the 10 s scrape interval.
+
+**The two SLOs may not measure the same thing.** `experiment-keda.yaml` scores
+a single aggregate; `experiment.yaml` scores the bare
+`flink_taskmanager_job_task_operator_numRecordsInPerSecond`, which returns one
+series per operator and subtask. Wrapping the Flink query in `sum(...)` with
+the sink `operator_name` filter would make them equivalent. Left untouched so
+existing Flink results stay reproducible — decide before the final run.
+
+## Counting semantics
+
+`from_json` mirrors `MlRecord.fromJson`: a missing or non-array `matrix` and
+any exception are parse errors, cells that are neither 0 nor 1 are counted as
+neither, and failures are never logged (they would flood the logs at load-test
+rates) — only counted.
+
+Known divergence, unreachable with the generated payloads: Jackson's `asInt()`
+truncates, so `0.5` counts as a zero in Flink but as neither here.

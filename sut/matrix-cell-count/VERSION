@@ -6,4 +6,7 @@ CERT_MANAGER_VERSION=v1.16.2
 STRIMZI_VERSION=1.2.0
 KAFKA_VERSION=4.3.1
 K6_VERSION=3.14.0
+# Base image of the python-demo job (the KEDA backend). The Python library
+# versions are pinned separately in python-demo/requirements.txt.
+PYTHON_VERSION=3.13-slim
 IMAGE_TAG=0.6

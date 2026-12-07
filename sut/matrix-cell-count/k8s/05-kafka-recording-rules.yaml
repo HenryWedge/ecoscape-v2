@@ -1,0 +1,19 @@
+# Turns the Kafka Exporter's per-partition lag into queue-length series for the
+# Grafana dashboard of the monitoring stack (the dashboard itself is not part of
+# this setup).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kafka-queue-length
+  namespace: kafka
+spec:
+  groups:
+    - name: kafka-queue-length
+      interval: 15s
+      rules:
+        # Lag summed over partitions, per consumer group and topic.
+        - record: kafka:consumergroup_lag:sum
+          expr: sum by (strimzi_io_cluster, consumergroup, topic) (kafka_consumergroup_lag)
+        # Total queue length per consumer group.
+        - record: kafka_queue_length
+          expr: sum by (strimzi_io_cluster, consumergroup) (kafka_consumergroup_lag)

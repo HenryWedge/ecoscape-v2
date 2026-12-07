@@ -5,10 +5,6 @@ metadata:
   name: matrix-cell-count-two-zone-load
   namespace: default
 data:
-  # The k6 load generator is the producer side and runs in the edge zone
-  # namespace created by the Topology reconciler. spec.script.configMap is
-  # resolved in the TestRun's own namespace, so the script ConfigMap has to
-  # live there too.
   01-k6-script-configmap.yaml: |
     apiVersion: v1
     kind: ConfigMap
@@ -98,7 +94,6 @@ data:
         export function teardown() {
           writer.close();
         }
-
   02-k6-testrun.yaml: |
     apiVersion: k6.io/v1alpha1
     kind: TestRun

@@ -1,0 +1,19 @@
+# One copy per namespace: configMapKeyRef only resolves in the pod's namespace,
+# and consumers live in both (flink, kafka). Keep the copies identical.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-config
+  namespace: flink
+data:
+  bootstrap-servers: "demo-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
+  topic: "ml-input"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-config
+  namespace: kafka
+data:
+  bootstrap-servers: "demo-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
+  topic: "ml-input"

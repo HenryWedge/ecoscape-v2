@@ -1,0 +1,110 @@
+# Values of the ecoscape-infra chart.
+#
+# The cluster is prepared by the outer ecoscape-operator release
+# (namespace ecoscape-system): it installs cert-manager, the Flink Kubernetes
+# operator, Strimzi, the k6 operator, the Kafka cluster (kafka/kafka) and the
+# monitoring stack. The operator also creates the per-zone workload namespaces
+# from the Topology ("<topology>-<zone>", e.g. matrix-cell-count-two-zone-cloud
+# and matrix-cell-count-two-zone-edge). This chart only adds the SUT-specific
+# resources that neither the operator nor its subcharts create, placed into the
+# namespaces they already own.
+#
+# The chart creates no namespaces: the kafka namespace comes from infraKafka and
+# the two zone namespaces come from the Topology reconciler.
+
+# ---------------------------------------------------------------------------
+# Namespaces (all created by the ecoscape-operator, only referenced here)
+# ---------------------------------------------------------------------------
+namespaces:
+  # The cloud zone: the consumer side. The FlinkDeployments, the Flink job
+  # ServiceAccount and the cloud copy of kafka-config live there.
+  cloud:
+    name: matrix-cell-count-two-zone-cloud
+  # The edge zone: the producer side. The k6 TestRun runner/starter and the edge
+  # copy of kafka-config live there.
+  edge:
+    name: matrix-cell-count-two-zone-edge
+  # The Kafka cluster and the recording rules.
+  kafka:
+    name: kafka
+
+# ---------------------------------------------------------------------------
+# Flink job ServiceAccount - the "flink" RBAC of the Flink operator chart
+# ---------------------------------------------------------------------------
+# The Flink operator runs in ecoscape-system and creates its job
+# ServiceAccount/Role/RoleBinding there only (watchNamespaces is empty). A
+# FlinkDeployment in the cloud zone needs its own copy, named by its
+# spec.serviceAccount ("flink").
+flink:
+  jobServiceAccount:
+    create: true
+    name: flink
+  jobRbac:
+    create: true
+    roleName: flink
+    roleBindingName: flink-role-binding
+
+# ---------------------------------------------------------------------------
+# Kafka connection details - ../k8s/01-kafka-config.yaml
+# ---------------------------------------------------------------------------
+# One copy per consuming/producing namespace: configMapKeyRef only resolves in
+# the pod's own namespace. The Flink consumer reads it in the cloud zone, the k6
+# producer in the edge zone.
+kafka:
+  config:
+    create: true
+    name: kafka-config
+    # The Kafka cluster of the ecoscape-operator is named "kafka" (not
+    # "demo-kafka" like the old k8s/03-kafka-cluster.yaml).
+    bootstrapServers: "kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
+    topic: "ml-input"
+    # One consumer group per SUT backend. They must differ: a shared group
+    # would make the two backends split the partitions of one topic instead of
+    # each processing all of it, and the Kafka Exporter reports lag per group,
+    # so the queue-length panels would mix them.
+    #
+    # Only the workloads read these. The KEDA ScaledObject in
+    # ../../ecoscape/cm-sut-keda.yaml must repeat pythonGroup literally: its
+    # trigger metadata is evaluated by the KEDA operator, not by a pod, so it
+    # cannot resolve a configMapKeyRef. Keep the two in step.
+    flinkGroup: "flink-demo"
+    pythonGroup: "python-demo"
+
+# ---------------------------------------------------------------------------
+# Supplementary RBAC for the ecoscape operator
+# ---------------------------------------------------------------------------
+# The operator applies the SUT/load manifests as unstructured objects under its
+# own ServiceAccount, but its manager ClusterRole covers neither
+# flink.apache.org, keda.sh nor k6.io, so those manifests are rejected with
+# "forbidden" and the deploy phase fails. This adds the missing groups.
+operatorRbac:
+  create: true
+  clusterRoleName: ecoscape-operator-sut-manifests
+  # "<fullname>-controller-manager"; the parent sets
+  # fullnameOverride: ecoscape-operator.
+  serviceAccount: ecoscape-operator-controller-manager
+  namespace: ecoscape-system
+
+# ---------------------------------------------------------------------------
+# k6 runner RBAC - ../k8s/04-k6-rbac.yaml
+# ---------------------------------------------------------------------------
+# The ServiceAccount the TestRun runner and starter pods use, in the edge zone.
+# The k6 operator's own manager ServiceAccount is "k6-operator-controller".
+k6:
+  rbac:
+    create: true
+    serviceAccount: k6-operator
+
+# ---------------------------------------------------------------------------
+# Recording rules - ../k8s/05-kafka-recording-rules.yaml
+# ---------------------------------------------------------------------------
+prometheus:
+  recordingRules:
+    create: true
+    name: kafka-queue-length
+    interval: 15s
+    # The Prometheus of the ecoscape-operator release selects PrometheusRules
+    # by label (ruleSelector.matchLabels.release=ecoscape-operator); without
+    # the label the rules are not loaded.
+    labels:
+      release: ecoscape-operator

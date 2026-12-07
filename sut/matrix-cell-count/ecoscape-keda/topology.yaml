@@ -1,0 +1,27 @@
+apiVersion: ecoscape.cau-se.de/v1alpha1
+kind: Topology
+metadata:
+  name: matrix-cell-count-two-zone
+  namespace: default
+spec:
+  zones:
+    - name: cloud
+      cpu:
+        limit: "8000m"
+      memory:
+        limit: "16Gi"
+      disk:
+        capacity: "200Gi"
+
+    - name: edge
+      cpu:
+        limit: "4000m"
+      memory:
+        limit: "4Gi"
+      disk:
+        capacity: "40Gi"
+
+  links:
+    - zones: [cloud, edge]
+      latency: "40ms"
+      jitter: "5ms"

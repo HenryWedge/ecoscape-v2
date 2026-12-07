@@ -1,0 +1,10 @@
+apiVersion: v2
+name: ecoscape-infra
+description: |-
+  The matrix-cell-count infrastructure that the ecoscape-operator does not
+  provide: the flink namespace with the job ServiceAccount/RBAC, the
+  kafka-config ConfigMaps, the k6 runner RBAC and the Kafka queue-length
+  recording rules.
+type: application
+version: 0.2.0
+appVersion: "0.6"

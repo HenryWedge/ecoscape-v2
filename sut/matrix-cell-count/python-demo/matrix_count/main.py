@@ -10,7 +10,7 @@ import signal
 import sys
 import time
 
-from confluent_kafka import Consumer, KafkaError
+from confluent_kafka import Consumer, KafkaError, TopicPartition
 from prometheus_client import Counter, Gauge, start_http_server
 
 from .record import from_json
@@ -121,6 +121,12 @@ def main() -> int:
 
             # Accumulate per batch: inc(n) costs the same as inc(1).
             records = zeros = ones = malformed = 0
+            # A batch spans several partitions, and an offset is stored per
+            # partition: track the last processed offset of each one.
+            # Storing only the batch's last message would advance a single
+            # partition and leave the others' committed offsets stale, which
+            # freezes the group lag above zero once the load stops.
+            last_offsets = {}
 
             for message in messages:
                 error = message.error()
@@ -129,6 +135,7 @@ def main() -> int:
                         log.error("kafka error: %s", error)
                     continue
 
+                last_offsets[(message.topic(), message.partition())] = message.offset()
                 record = from_json(message.value())
                 records += 1
                 if record.parse_error:
@@ -143,7 +150,14 @@ def main() -> int:
                 ONES.inc(ones)
                 if malformed:
                     MALFORMED.inc(malformed)
-                consumer.store_offsets(message=messages[-1])
+                # The committed offset is the next one to read, hence + 1
+                # (store_offsets(message=...) adds it implicitly, offsets= does not).
+                consumer.store_offsets(
+                    offsets=[
+                        TopicPartition(topic_name, partition, offset + 1)
+                        for (topic_name, partition), offset in last_offsets.items()
+                    ]
+                )
     finally:
         # Commits stored offsets and leaves the group; skipping it strands this
         # pod's partitions until session.timeout.ms expires.

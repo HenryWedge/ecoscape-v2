@@ -425,7 +425,7 @@
           "custom": {
             "axisCenteredZero": false,
             "axisColorMode": "text",
-            "axisLabel": "records/s",
+            "axisLabel": "records",
             "axisPlacement": "auto",
             "drawStyle": "line",
             "fillOpacity": 10,
@@ -440,7 +440,7 @@
               "mode": "none"
             }
           },
-          "unit": "cps"
+          "unit": "short"
         },
         "overrides": []
       },

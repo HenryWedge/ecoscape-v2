@@ -31,7 +31,7 @@ data:
       name: demo-pipeline
       namespace: matrix-cell-count-two-zone-cloud
     spec:
-      image: ghcr.io/christopherkonkel/flink-demo:0.6
+      image: ghcr.io/christopherkonkel/flink-demo:0.6.1
       imagePullPolicy: IfNotPresent
       flinkVersion: v2_2
       serviceAccount: flink

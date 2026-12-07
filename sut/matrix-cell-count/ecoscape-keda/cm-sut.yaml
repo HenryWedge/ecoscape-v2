@@ -49,7 +49,7 @@ data:
           terminationGracePeriodSeconds: 30
           containers:
             - name: matrix-count
-              image: ghcr.io/christopherkonkel/python-demo:0.6
+              image: ghcr.io/christopherkonkel/python-demo:0.6.1
               imagePullPolicy: IfNotPresent
               ports:
                 - name: metrics

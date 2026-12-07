@@ -9,4 +9,4 @@ K6_VERSION=3.14.0
 # Base image of the python-demo job (the KEDA backend). The Python library
 # versions are pinned separately in python-demo/requirements.txt.
 PYTHON_VERSION=3.13-slim
-IMAGE_TAG=0.6
+IMAGE_TAG=0.6.1

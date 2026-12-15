@@ -29,7 +29,7 @@ affinity: {}
 podAnnotations: {}
 
 nameOverride: ""
-fullnameOverride: ""
+fullnameOverride: "ecoscape-operator" #default: ""
 
 prometheus:
   enabled: true
@@ -160,6 +160,8 @@ strimzi:
   replicas: 1
   watchAnyNamespace: true
   createGlobalResources: true
+  crds:
+    enabled: false
 
   resources:
     requests:
@@ -182,6 +184,8 @@ kedaOperator:
 flink:
   enabled: false
   nameOverride: flink
+  crds:
+    enabled: true
 
 cert-manager:
   enabled: false

@@ -203,7 +203,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Records processed over the selected range. increase() is used instead of the raw counter because each pod has its own counter that disappears when KEDA scales it down; increase() is counter-reset aware per series, so the total stays monotonic across scaling events.",
+      "description": "Records processed over the selected range. Per-step increase() is counter-reset aware per series, so pods removed by KEDA do not subtract; a cumulative transformation sums the steps into a running total.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -249,14 +249,29 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(increase(matrix_records_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__range]))",
+          "expr": "sum(increase(matrix_records_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__interval]))",
           "legendFormat": "records processed",
           "range": true,
           "refId": "A"
         }
       ],
       "title": "Cumulative records reaching the sink",
-      "type": "timeseries"
+      "type": "timeseries",
+      "interval": "30s",
+      "transformations": [
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "records processed",
+              "reducer": "sum"
+            },
+            "alias": "records processed",
+            "replaceFields": true
+          }
+        }
+      ]
     },
     {
       "datasource": {
@@ -309,7 +324,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(increase(matrix_records_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__range]))",
+          "expr": "sum(increase(matrix_records_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__interval]))",
           "legendFormat": "processed",
           "range": true,
           "refId": "A"
@@ -320,14 +335,41 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(increase(matrix_malformed_records_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__range]))",
+          "expr": "sum(increase(matrix_malformed_records_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__interval]))",
           "legendFormat": "malformed",
           "range": true,
           "refId": "B"
         }
       ],
       "title": "Cumulative records: processed vs malformed",
-      "type": "timeseries"
+      "type": "timeseries",
+      "interval": "30s",
+      "transformations": [
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "processed",
+              "reducer": "sum"
+            },
+            "alias": "processed",
+            "replaceFields": true
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "malformed",
+              "reducer": "sum"
+            },
+            "alias": "malformed",
+            "replaceFields": true
+          }
+        }
+      ]
     },
     {
       "type": "row",
@@ -574,7 +616,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "KEDA has no counter equivalent to the Flink operator's AutoScaler_scalings. Counted instead as the number of times the HPA changed its desired replica count over the range (kube-state-metrics).",
+      "description": "KEDA has no counter equivalent to the Flink operator's AutoScaler_scalings. Counted instead as the number of times the HPA changed its desired replica count over the selected range (kube-state-metrics).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -629,7 +671,7 @@
           "instant": true
         }
       ],
-      "title": "Scaling events (total)",
+      "title": "HPA desired-replica changes (in range)",
       "type": "stat"
     },
     {
@@ -696,7 +738,7 @@
           "instant": true
         }
       ],
-      "title": "Scaler errors (total)",
+      "title": "KEDA scaler errors (in range)",
       "type": "stat"
     },
     {
@@ -888,7 +930,7 @@
           },
           "editorMode": "code",
           "expr": "sum(kafka_queue_length{consumergroup=~\"$cg\"})",
-          "legendFormat": "exporter queue length",
+          "legendFormat": "Kafka queue length (exporter)",
           "range": true,
           "refId": "B"
         }
@@ -996,7 +1038,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Cells counted over the range. increase() rather than the raw counter, so pods removed by KEDA do not subtract from the total.",
+      "description": "Cells counted over the range. Per-step increase() summed by a cumulative transformation, so pods removed by KEDA do not subtract from the total.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1042,7 +1084,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(increase(matrix_zeros_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__range]))",
+          "expr": "sum(increase(matrix_zeros_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__interval]))",
           "legendFormat": "0s",
           "range": true,
           "refId": "A"
@@ -1053,14 +1095,41 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(increase(matrix_ones_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__range]))",
+          "expr": "sum(increase(matrix_ones_total{namespace=\"matrix-cell-count-two-zone-cloud\"}[$__interval]))",
           "legendFormat": "1s",
           "range": true,
           "refId": "B"
         }
       ],
       "title": "Cumulative counted cells: 0s vs 1s",
-      "type": "timeseries"
+      "type": "timeseries",
+      "interval": "30s",
+      "transformations": [
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "0s",
+              "reducer": "sum"
+            },
+            "alias": "0s",
+            "replaceFields": true
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "1s",
+              "reducer": "sum"
+            },
+            "alias": "1s",
+            "replaceFields": true
+          }
+        }
+      ]
     },
     {
       "type": "row",
@@ -1080,7 +1149,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Pods currently exporting metrics - the counterpart of 'TaskManagers up'. Note the Flink panel hardcodes namespace=\"flink\" and reads 0 under the ecoscape topology; this one uses the cloud zone namespace.",
+      "description": "Pods currently exporting metrics - the counterpart of 'TaskManagers up'.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1219,7 +1288,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Messages/sec pushed to Kafka; should track the 50/s arrival rate.",
+      "description": "Messages/sec pushed to Kafka; should track the scenario's arrival rate (1000/s in cm-load.yaml, split across the 4 runners).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1344,7 +1413,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Failed messages + writer errors; >0 means load is not fully landing.",
+      "description": "Messages whose produce() threw, i.e. did not land. Writer-level errors include retried attempts and are charted separately below.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1396,7 +1465,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "(sum(k6_kafka_messages_failed) or vector(0)) + (sum(k6_kafka_writer_error_count) or vector(0))",
+          "expr": "sum(k6_kafka_messages_failed) or vector(0)",
           "legendFormat": "failures",
           "range": true,
           "refId": "A"
@@ -1570,7 +1639,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Time inside writer.produce() (summary; read quantiles from the label, not histogram_quantile).",
+      "description": "Time inside writer.produce() (summary; read quantiles from the label, not histogram_quantile). p50-p95 are averaged over the runner pods, an approximation of the true percentile; max is the maximum over runners.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1660,7 +1729,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "avg(k6_kafka_message_latency_ms{quantile=\"1\"})",
+          "expr": "max(k6_kafka_message_latency_ms{quantile=\"1\"})",
           "legendFormat": "max",
           "range": true,
           "refId": "D"
@@ -1899,7 +1968,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_writer_batch_size[30s])) / sum(rate(k6_kafka_writer_write_count[30s]))",
+          "expr": "sum(rate(k6_kafka_writer_message_count[30s])) / sum(rate(k6_kafka_writer_write_count[30s]))",
           "legendFormat": "avg batch size",
           "range": true,
           "refId": "B"
@@ -2011,7 +2080,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Where produce time goes (queue/batch/wait/write); the dominant stage is the bottleneck.",
+      "description": "Where produce time goes (queue/batch/wait/write); the dominant stage is the bottleneck. The *_seconds metrics are k6 Time trends and hold milliseconds. p95 is averaged over the runner pods (approximation).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2020,7 +2089,7 @@
           "custom": {
             "axisCenteredZero": false,
             "axisColorMode": "text",
-            "axisLabel": "seconds",
+            "axisLabel": "ms",
             "axisPlacement": "auto",
             "drawStyle": "line",
             "fillOpacity": 15,
@@ -2035,7 +2104,7 @@
               "mode": "none"
             }
           },
-          "unit": "s"
+          "unit": "ms"
         },
         "overrides": []
       },
@@ -2107,7 +2176,7 @@
           "refId": "D"
         }
       ],
-      "title": "Writer time breakdown (p95, seconds)",
+      "title": "Writer time breakdown (p95, ms)",
       "type": "timeseries"
     },
     {

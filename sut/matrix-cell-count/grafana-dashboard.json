@@ -98,7 +98,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum by (operator_name) (flink_taskmanager_job_task_operator_numRecordsOutPerSecond{job_name=~\"$job\", operator_name=~\".*[Ss]ource.*|parse-matrix\"})",
+          "expr": "sum by (operator_name) (flink_taskmanager_job_task_operator_numRecordsOutPerSecond{job_name=~\"$job\", operator_name=~\".*[Ss]ource.*|parse[-_]matrix\"})",
           "legendFormat": "out: {{operator_name}}",
           "range": true,
           "refId": "A"
@@ -202,7 +202,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Total records that have reached the sink.",
+      "description": "Total records that have reached the sink. Plotted as per-step increase() summed by a cumulative transformation, so counter resets (rescaled tasks / removed pods) do not pull the line down.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -248,21 +248,36 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum by (operator_name) (flink_taskmanager_job_task_operator_numRecordsIn{job_name=~\"$job\", operator_name=~\".*discard.*|.*sink.*|Sink.*\"})",
+          "expr": "sum(increase(flink_taskmanager_job_task_operator_numRecordsIn{job_name=~\"$job\", operator_name=~\".*discard.*|.*sink.*|Sink.*\"}[$__interval]))",
           "legendFormat": "total received at sink",
           "range": true,
           "refId": "A"
         }
       ],
       "title": "Cumulative records reaching the sink",
-      "type": "timeseries"
+      "type": "timeseries",
+      "interval": "30s",
+      "transformations": [
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "total received at sink",
+              "reducer": "sum"
+            },
+            "alias": "total received at sink",
+            "replaceFields": true
+          }
+        }
+      ]
     },
     {
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Cumulative records per stage; roughly equal lines confirm nothing is dropped.",
+      "description": "Cumulative records per stage; roughly equal lines confirm nothing is dropped. Plotted as per-step increase() summed by a cumulative transformation, so counter resets (rescaled tasks / removed pods) do not pull the line down.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -308,14 +323,52 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum by (operator_name) (flink_taskmanager_job_task_operator_numRecordsOut{job_name=~\"$job\", operator_name=~\".*[Ss]ource.*|parse-matrix\"})",
-          "legendFormat": "out: {{operator_name}}",
+          "expr": "sum(increase(flink_taskmanager_job_task_operator_numRecordsOut{job_name=~\"$job\", operator_name=~\".*[Ss]ource.*\"}[$__interval]))",
+          "legendFormat": "out: kafka-source",
           "range": true,
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(flink_taskmanager_job_task_operator_numRecordsOut{job_name=~\"$job\", operator_name=~\"parse[-_]matrix\"}[$__interval]))",
+          "legendFormat": "out: parse-matrix",
+          "range": true,
+          "refId": "B"
         }
       ],
       "title": "Cumulative records emitted per stage",
-      "type": "timeseries"
+      "type": "timeseries",
+      "interval": "30s",
+      "transformations": [
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "out: kafka-source",
+              "reducer": "sum"
+            },
+            "alias": "out: kafka-source",
+            "replaceFields": true
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "out: parse-matrix",
+              "reducer": "sum"
+            },
+            "alias": "out: parse-matrix",
+            "replaceFields": true
+          }
+        }
+      ]
     },
     {
       "type": "row",
@@ -469,7 +522,8 @@
           "refId": "A"
         }
       ],
-      "title": "Kafka consumer-group lag (records)"
+      "title": "Kafka consumer-group lag (records)",
+      "type": "timeseries"
     },
     {
       "datasource": {
@@ -540,7 +594,8 @@
           "refId": "A"
         }
       ],
-      "title": "Lag change rate (records/s)"
+      "title": "Lag change rate (records/s)",
+      "type": "timeseries"
     },
     {
       "type": "row",
@@ -560,7 +615,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Scale decisions the autoscaler has applied (flink_k8soperator_namespace_resource_AutoScaler_scalings).",
+      "description": "Scale decisions the Flink autoscaler has applied (flink_k8soperator_namespace_resource_AutoScaler_scalings). Raw counter: counts since the operator pod started, not over the selected range.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -614,7 +669,7 @@
           "refId": "A"
         }
       ],
-      "title": "Autoscaler scalings (total)",
+      "title": "Autoscaler scaling decisions (since operator start)",
       "type": "stat"
     },
     {
@@ -622,7 +677,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Autoscaler evaluation errors; should stay 0.",
+      "description": "Autoscaler evaluation errors; should stay 0. Raw counter: counts since the operator pod started, not over the selected range.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -680,7 +735,7 @@
           "refId": "A"
         }
       ],
-      "title": "Autoscaler errors (total)",
+      "title": "Autoscaler errors (since operator start)",
       "type": "stat"
     },
     {
@@ -969,7 +1024,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Total 0s and 1s cells counted.",
+      "description": "Total 0s and 1s cells counted. Plotted as per-step increase() summed by a cumulative transformation, so counter resets (rescaled tasks / removed pods) do not pull the line down.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1015,7 +1070,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(flink_taskmanager_job_task_operator_matrix_zeros{job_name=~\"$job\"})",
+          "expr": "sum(increase(flink_taskmanager_job_task_operator_matrix_zeros{job_name=~\"$job\"}[$__interval]))",
           "legendFormat": "zeros total",
           "range": true,
           "refId": "A"
@@ -1026,14 +1081,41 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(flink_taskmanager_job_task_operator_matrix_ones{job_name=~\"$job\"})",
+          "expr": "sum(increase(flink_taskmanager_job_task_operator_matrix_ones{job_name=~\"$job\"}[$__interval]))",
           "legendFormat": "ones total",
           "range": true,
           "refId": "B"
         }
       ],
       "title": "Cumulative counted cells: 0s vs 1s",
-      "type": "timeseries"
+      "type": "timeseries",
+      "interval": "30s",
+      "transformations": [
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "zeros total",
+              "reducer": "sum"
+            },
+            "alias": "zeros total",
+            "replaceFields": true
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "cumulativeFunctions",
+            "cumulative": {
+              "field": "ones total",
+              "reducer": "sum"
+            },
+            "alias": "ones total",
+            "replaceFields": true
+          }
+        }
+      ]
     },
     {
       "type": "row",
@@ -1103,7 +1185,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "count(count by (tm_id) (flink_taskmanager_Status_JVM_CPU_Load{namespace=\"flink\"}))",
+          "expr": "count(count by (tm_id) (flink_taskmanager_Status_JVM_CPU_Load{namespace=\"matrix-cell-count-two-zone-cloud\"}))",
           "legendFormat": "taskmanagers",
           "range": true,
           "refId": "A"
@@ -1190,7 +1272,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Messages/sec pushed to Kafka; should track the 50/s arrival rate.",
+      "description": "Messages/sec pushed to Kafka; should track the scenario's arrival rate (1000/s in cm-load.yaml, split across the 4 runners).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1315,7 +1397,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Failed messages + writer errors; >0 means load is not fully landing.",
+      "description": "Messages whose produce() threw, i.e. did not land. Writer-level errors include retried attempts and are charted separately below.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1367,7 +1449,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "(sum(k6_kafka_messages_failed) or vector(0)) + (sum(k6_kafka_writer_error_count) or vector(0))",
+          "expr": "sum(k6_kafka_messages_failed) or vector(0)",
           "legendFormat": "failures",
           "range": true,
           "refId": "A"
@@ -1541,7 +1623,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Time inside writer.produce() (summary; read quantiles from the label, not histogram_quantile).",
+      "description": "Time inside writer.produce() (summary; read quantiles from the label, not histogram_quantile). p50-p95 are averaged over the runner pods, an approximation of the true percentile; max is the maximum over runners.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1631,7 +1713,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "avg(k6_kafka_message_latency_ms{quantile=\"1\"})",
+          "expr": "max(k6_kafka_message_latency_ms{quantile=\"1\"})",
           "legendFormat": "max",
           "range": true,
           "refId": "D"
@@ -1870,7 +1952,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_writer_batch_size[30s])) / sum(rate(k6_kafka_writer_write_count[30s]))",
+          "expr": "sum(rate(k6_kafka_writer_message_count[30s])) / sum(rate(k6_kafka_writer_write_count[30s]))",
           "legendFormat": "avg batch size",
           "range": true,
           "refId": "B"
@@ -1982,7 +2064,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Where produce time goes (queue/batch/wait/write); the dominant stage is the bottleneck.",
+      "description": "Where produce time goes (queue/batch/wait/write); the dominant stage is the bottleneck. The *_seconds metrics are k6 Time trends and hold milliseconds. p95 is averaged over the runner pods (approximation).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1991,7 +2073,7 @@
           "custom": {
             "axisCenteredZero": false,
             "axisColorMode": "text",
-            "axisLabel": "seconds",
+            "axisLabel": "ms",
             "axisPlacement": "auto",
             "drawStyle": "line",
             "fillOpacity": 15,
@@ -2006,7 +2088,7 @@
               "mode": "none"
             }
           },
-          "unit": "s"
+          "unit": "ms"
         },
         "overrides": []
       },
@@ -2078,7 +2160,7 @@
           "refId": "D"
         }
       ],
-      "title": "Writer time breakdown (p95, seconds)",
+      "title": "Writer time breakdown (p95, ms)",
       "type": "timeseries"
     }
   ],
@@ -2132,8 +2214,8 @@
       {
         "current": {
           "selected": false,
-          "text": "All",
-          "value": "$__all"
+          "text": "flink-demo",
+          "value": "flink-demo"
         },
         "datasource": {
           "type": "prometheus",

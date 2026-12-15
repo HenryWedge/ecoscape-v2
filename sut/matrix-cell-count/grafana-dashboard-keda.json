@@ -1785,7 +1785,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(k6_vus_max)",
+          "expr": "sum(k6_vus)",
           "legendFormat": "active VUs",
           "range": true,
           "refId": "B"
@@ -1796,7 +1796,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "max(k6_vus_max)",
+          "expr": "sum(k6_vus_max)",
           "legendFormat": "max VUs",
           "range": true,
           "refId": "C"

@@ -251,7 +251,7 @@ data:
     kind: Service
     metadata:
       name: aggregator
-      namespace: aggregator
+      namespace: two-zone-edge-cloud
       labels:
         app: aggregator
     spec:

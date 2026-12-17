@@ -14,7 +14,7 @@ data:
     kind: ServiceMonitor
     metadata:
       name: aggregator
-      namespace: aggregator
+      namespace: two-zone-edge-cloud
       labels:
         app: aggregator
     spec:

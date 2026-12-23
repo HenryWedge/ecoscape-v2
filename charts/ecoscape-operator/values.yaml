@@ -94,8 +94,8 @@ prometheus:
           cpu: 200m
           memory: 400Mi
         limits:
-          cpu: 2000m
-          memory: 1500Mi
+          cpu: 4000m
+          memory: 4500Mi
 
       replicas: 1
 
@@ -186,11 +186,6 @@ k6operator:
 kedaOperator:
   enabled: true
   clusterDomain: cluster.local.
-  # prometheus.enabled above only runs Prometheus; it cannot scrape What KEDA
-  # does not expose. This flag (chart default false) sets the operator's
-  # --enable-prometheus-metrics and opens the "metrics" container port that
-  # the keda-operator-metrics PodMonitor (ecoscape-keda/cm-monitor.yaml)
-  # targets. Scaling works without it; the keda_* dashboard series do not.
   prometheus:
     operator:
       enabled: true

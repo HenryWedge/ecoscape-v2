@@ -78,7 +78,7 @@ data:
           scenarios: {
             steady: {
               executor: "constant-arrival-rate",
-              rate: 1000,
+              rate: 2000,
               timeUnit: "1s",
               duration: "10m",
               preAllocatedVUs: 10,
@@ -121,19 +121,6 @@ data:
           labels:
             # Chaos Mesh selector of the ecoscape operator (see cm-sut.yaml).
             ecoscape: "true"
-        # The edge zone ResourceQuota constrains limits.cpu, limits.memory and
-        # limits.ephemeral-storage, so the runner pods must declare all three -
-        # they previously declared none, which the quota rejects.
-        # Budget (quota 4000m / 4Gi / 40Gi): 4 runners + 1 starter.
-        resources:
-          requests:
-            cpu: "250m"
-            memory: "256Mi"
-            ephemeral-storage: "1Gi"
-          limits:
-            cpu: "500m"
-            memory: "512Mi"
-            ephemeral-storage: "2Gi"
         env:
           - name: KAFKA_BROKERS
             valueFrom:

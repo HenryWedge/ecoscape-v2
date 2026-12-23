@@ -23,6 +23,10 @@ helm install ecoscape-infra ./helm/ecoscape-infra -n default
 kubectl apply -f ecoscape-keda/               # topology, chaosphase, cm-*, experiment
 ```
 
+For testing and debugging without an Experiment (no chaos, no measurement),
+`./scripts/standalone.sh up keda` deploys the same manifests directly and
+`./scripts/standalone.sh down` removes them; see `--Help`.
+
 Bump `IMAGE_TAG` in `VERSION` *and* the `image:` in `ecoscape-keda/cm-sut.yaml`
 together; `imagePullPolicy: IfNotPresent` otherwise keeps the cached image.
 
@@ -102,13 +106,13 @@ they are the strict apples-to-apples part of the comparison.
 | Flink | Python + KEDA | |
 |---|---|---|
 | `..._numRecordsIn/OutPerSecond` | `sum(rate(matrix_records_total[1m]))` | exact; the pipeline does not filter, so every stage sees the same count |
-| `..._numRecordsIn/Out` | `sum(increase(matrix_records_total[$__range]))` | exact |
+| `..._numRecordsIn/Out` | `sum(increase(matrix_records_total[$__interval]))` | exact; both sides use per-step `increase()` plus Grafana's cumulative transformation |
 | `..._matrix_zeros` / `_ones` | `matrix_zeros_total` / `matrix_ones_total` | exact |
 | `..._matrix_malformed_records` | `matrix_malformed_records_total` | exact (never charted by Flink) |
 | `AutoScaler_errors` | `keda_scaler_detail_errors_total` | close |
 | `AutoScaler_*_LAG_Current` | `keda_scaler_metrics_value` | close |
 | `AutoScaler_*_PARALLELISM_Current` | `kube_horizontalpodautoscaler_status_{current,desired}_replicas` | analogue: replicas, not parallelism |
-| `AutoScaler_scalings` | `changes(..._desired_replicas[$__range])` | analogue: KEDA has no scaling counter |
+| `AutoScaler_scalings` | `changes(..._desired_replicas[$__range])` | analogue: KEDA has no scaling counter; Flink counts since operator start, KEDA over the selected range |
 | `TaskManagers up` | `count(count by (pod) (matrix_records_total))` | analogue: pods |
 | `flink_jobmanager_job_uptime` | `matrix_consumer_uptime_seconds` | weak: per pod, so it tracks the oldest replica |
 | — | `matrix_consumer_assigned_partitions` | KEDA-only: partition balance |
@@ -136,10 +140,13 @@ sum(matrix_zeros_total)            # WRONG: steps down on every scale-down
 sum(rate(matrix_zeros_total[1m]))  # RIGHT
 ```
 
-Flink does not show this artefact (long-lived TaskManagers), so a naive sum
-would make this backend look like it lost data. Relatedly, a pod scraped fewer
-than twice contributes nothing to `rate()` — a reason not to shorten the 300 s
-scale-down window against the 10 s scrape interval.
+Flink shows the same artefact whenever the adaptive scheduler rescales (task
+counters restart), so both dashboards draw cumulative panels as per-step
+`increase()` summed by Grafana's cumulative transformation; a running
+`increase(...[$__range])` would plot a sliding window, not a total.
+Relatedly, a pod scraped fewer than twice contributes nothing to `rate()` — a
+reason not to shorten the 300 s scale-down window against the 10 s scrape
+interval.
 
 **The two SLOs may not measure the same thing.** `experiment-keda.yaml` scores
 a single aggregate; `experiment.yaml` scores the bare

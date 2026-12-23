@@ -1,8 +1,8 @@
 replicaCount: 1
 
 image:
-  repository: hendrikreiter/ecoscape
-  tag: 0.2.0
+  repository: hendrikreiter/ecoscape #for arm64 image use: petersenmb/ecoscape
+  tag: 0.2.0 #for arm64 image use: 0.2.1
   pullPolicy: IfNotPresent
 
 serviceAccount:
@@ -29,7 +29,7 @@ affinity: {}
 podAnnotations: {}
 
 nameOverride: ""
-fullnameOverride: ""
+fullnameOverride: "ecoscape-oper" #default: "", error with too long characters (>63 characters)
 
 prometheus:
   enabled: true
@@ -48,9 +48,16 @@ prometheus:
       evaluationInterval: "1s"
 
       retention: 24h
+      retentionSize: "12GiB"
 
       storageSpec:
-        emptyDir: {}
+        volumeClaimTemplate:
+          spec:
+            storageClassName: standard
+            accessModes: ["ReadWriteOnce"]
+            resources:
+              requests:
+                storage: 15Gi
 
       serviceMonitorNamespaceSelector: {}
       serviceMonitorSelector: {}
@@ -160,6 +167,8 @@ strimzi:
   replicas: 1
   watchAnyNamespace: true
   createGlobalResources: true
+  crds:
+    enabled: false
 
   resources:
     requests:
@@ -182,6 +191,8 @@ kedaOperator:
 flink:
   enabled: false
   nameOverride: flink
+  crds:
+    enabled: true
 
 cert-manager:
   enabled: false

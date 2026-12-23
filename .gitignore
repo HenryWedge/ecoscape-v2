@@ -6,6 +6,11 @@
 *.dylib
 bin/*
 Dockerfile.cross
+.DS_Store
+
+#results from manual "helm dependency build"
+charts/ecoscape-operator/charts/
+charts/ecoscape-operator/Chart.lock
 
 # Test binary, built with `go test -c`
 *.test
@@ -18,6 +23,10 @@ go.work
 
 # Kubernetes Generated files - skip generated files, except for vendored files
 !vendor/**/zz_generated.*
+
+# Generated benchmark outputs, local playground for initial benchmark
+sut/init/output/*
+sut/init/*
 
 # editor and IDE paraphernalia
 .idea

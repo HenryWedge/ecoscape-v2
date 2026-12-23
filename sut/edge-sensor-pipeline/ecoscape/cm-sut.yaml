@@ -251,7 +251,7 @@ data:
     kind: Service
     metadata:
       name: aggregator
-      namespace: aggregator
+      namespace: two-zone-edge-cloud #changed due to ImagePullBackOFf, default: aggregator 
       labels:
         app: aggregator
     spec:

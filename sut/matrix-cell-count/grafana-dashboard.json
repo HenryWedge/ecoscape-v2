@@ -803,7 +803,7 @@
           },
           "editorMode": "code",
           "expr": "sum({__name__=~\"flink_k8soperator_namespace_resource_AutoScaler_[^_]+_RECOMMENDED_PARALLELISM_Current\", resourcename=\"demo_pipeline\"})",
-          "legendFormat": "recommended (\u03a3 operators)",
+          "legendFormat": "recommended (Σ operators)",
           "range": true,
           "refId": "A"
         },
@@ -814,7 +814,7 @@
           },
           "editorMode": "code",
           "expr": "sum({__name__=~\"flink_k8soperator_namespace_resource_AutoScaler_[^_]+_PARALLELISM_Current\", resourcename=\"demo_pipeline\"})",
-          "legendFormat": "current (\u03a3 operators)",
+          "legendFormat": "current (Σ operators)",
           "range": true,
           "refId": "B"
         }
@@ -999,7 +999,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(flink_taskmanager_job_task_operator_matrix_zeros{job_name=~\"$job\"}[30s]))",
+          "expr": "sum(rate(flink_taskmanager_job_task_operator_matrix_zeros{job_name=~\"$job\"}[$__rate_interval]))",
           "legendFormat": "zeros/s",
           "range": true,
           "refId": "A"
@@ -1010,7 +1010,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(flink_taskmanager_job_task_operator_matrix_ones{job_name=~\"$job\"}[30s]))",
+          "expr": "sum(rate(flink_taskmanager_job_task_operator_matrix_ones{job_name=~\"$job\"}[$__rate_interval]))",
           "legendFormat": "ones/s",
           "range": true,
           "refId": "B"
@@ -1321,7 +1321,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_messages_produced[1m]))",
+          "expr": "sum(rate(k6_kafka_messages_produced[$__rate_interval]))",
           "legendFormat": "msgs/s",
           "range": true,
           "refId": "A"
@@ -1598,7 +1598,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_messages_produced[30s]))",
+          "expr": "sum(rate(k6_kafka_messages_produced[$__rate_interval]))",
           "legendFormat": "produced/s",
           "range": true,
           "refId": "A"
@@ -1609,7 +1609,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_messages_failed[30s])) or vector(0)",
+          "expr": "sum(rate(k6_kafka_messages_failed[$__rate_interval])) or vector(0)",
           "legendFormat": "failed/s",
           "range": true,
           "refId": "B"
@@ -1827,7 +1827,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_iterations[30s]))",
+          "expr": "sum(rate(k6_iterations[$__rate_interval]))",
           "legendFormat": "iterations/s",
           "range": true,
           "refId": "A"
@@ -1941,7 +1941,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_writer_message_bytes[30s]))",
+          "expr": "sum(rate(k6_kafka_writer_message_bytes[$__rate_interval]))",
           "legendFormat": "bytes/s",
           "range": true,
           "refId": "A"
@@ -1952,7 +1952,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_writer_message_count[30s])) / sum(rate(k6_kafka_writer_write_count[30s]))",
+          "expr": "sum(rate(k6_kafka_writer_message_count[$__rate_interval])) / sum(rate(k6_kafka_writer_write_count[$__rate_interval]))",
           "legendFormat": "avg batch size",
           "range": true,
           "refId": "B"
@@ -2039,7 +2039,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_writer_error_count[30s])) or vector(0)",
+          "expr": "sum(rate(k6_kafka_writer_error_count[$__rate_interval])) or vector(0)",
           "legendFormat": "errors/s",
           "range": true,
           "refId": "A"
@@ -2050,7 +2050,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "sum(rate(k6_kafka_writer_retries_count[30s])) or vector(0)",
+          "expr": "sum(rate(k6_kafka_writer_retries_count[$__rate_interval])) or vector(0)",
           "legendFormat": "retries/s",
           "range": true,
           "refId": "B"

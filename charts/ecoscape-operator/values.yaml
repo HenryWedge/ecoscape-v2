@@ -44,13 +44,19 @@ prometheus:
     service:
       type: NodePort
     prometheusSpec:
-      scrapeInterval: "1s"
-      evaluationInterval: "1s"
+      scrapeInterval: "10s"
+      evaluationInterval: "10s"
 
-      retention: 24h
+      retention: 48h
+      retentionSize: "35GB"
 
       storageSpec:
-        emptyDir: {}
+        volumeClaimTemplate:
+          spec:
+            accessModes: ["ReadWriteOnce"]
+            resources:
+              requests:
+                storage: 35Gi
 
       serviceMonitorNamespaceSelector: {}
       serviceMonitorSelector: {}

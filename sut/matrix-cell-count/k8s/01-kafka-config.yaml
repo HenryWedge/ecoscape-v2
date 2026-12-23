@@ -8,6 +8,7 @@ metadata:
 data:
   bootstrap-servers: "demo-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
   topic: "ml-input"
+  output-topic: "ml-output"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -17,3 +18,4 @@ metadata:
 data:
   bootstrap-servers: "demo-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
   topic: "ml-input"
+  output-topic: "ml-output"

@@ -29,7 +29,7 @@ at another checkout.
 
 ## Not installed
 
-kube-prometheus-stack (assumed present), the `ml-input` topic, the PodMonitors,
+kube-prometheus-stack (assumed present), the `ml-input`/`ml-output` topics, the PodMonitors,
 the Grafana dashboard (imported by the sidecar from any ConfigMap labelled
 `grafana_dashboard=1`), and the test run itself — no image build, no SUT, no
 loadgen. Those are deployed by the ecoscape operator from `ecoscape/`.

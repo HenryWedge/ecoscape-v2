@@ -58,6 +58,8 @@ kafka:
     # "demo-kafka" like the old k8s/03-kafka-cluster.yaml).
     bootstrapServers: "kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
     topic: "ml-input"
+    # Written by the SUT jobs: the final matrix of each record.
+    outputTopic: "ml-output"
     # One consumer group per SUT backend. They must differ: a shared group
     # would make the two backends split the partitions of one topic instead of
     # each processing all of it, and the Kafka Exporter reports lag per group,

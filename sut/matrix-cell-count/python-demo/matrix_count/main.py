@@ -1,8 +1,4 @@
-"""Reads matrix JSON from Kafka, counts 0s/1s per record, discards the result.
-
-Python port of org.thesis.flink.demo.Main for the KEDA backend: one pod is one
-consumer, and KEDA scales the Deployment. See README.md for the metric mapping.
-"""
+"""Python port of the Flink job for the KEDA backend: one pod is one consumer."""
 
 import logging
 import os
@@ -10,80 +6,67 @@ import signal
 import sys
 import time
 
-from confluent_kafka import Consumer, KafkaError, TopicPartition
+from confluent_kafka import Consumer, KafkaError, Producer, TopicPartition
 from prometheus_client import Counter, Gauge, start_http_server
 
 from .record import from_json
 
-DEFAULT_BROKERS = "demo-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092"
-
 log = logging.getLogger("matrix-count")
 
-# Counters are per pod and vanish on scale-down, so dashboards must rate() each
-# series before summing.
+# Per pod and reset on scale-down, so dashboards must rate() before summing.
 RECORDS = Counter("matrix_records", "Records consumed from Kafka and processed.")
 ZEROS = Counter("matrix_zeros", "Matrix cells equal to 0.")
 ONES = Counter("matrix_ones", "Matrix cells equal to 1.")
 MALFORMED = Counter("matrix_malformed_records", "Records that could not be parsed.")
-ASSIGNED_PARTITIONS = Gauge(
-    "matrix_consumer_assigned_partitions", "Partitions currently assigned to this pod."
-)
-REBALANCES = Counter(
-    "matrix_consumer_rebalances", "Consumer group rebalances seen by this pod."
-)
-UPTIME = Gauge(
-    "matrix_consumer_uptime_seconds", "Seconds since this pod joined the group."
-)
+RESULTS = Counter("matrix_results", "Results written to the output topic.")
+ASSIGNED_PARTITIONS = Gauge("matrix_consumer_assigned_partitions", "Partitions assigned to this pod.")
+REBALANCES = Counter("matrix_consumer_rebalances", "Consumer group rebalances seen by this pod.")
+UPTIME = Gauge("matrix_consumer_uptime_seconds", "Seconds since this pod joined the group.")
 
 
-def _env(name: str, default: str) -> str:
-    return os.environ.get(name, default)
+def env(name: str, default):
+    return type(default)(os.environ.get(name, default))
 
 
-def _int_env(name: str, default: int) -> int:
-    return int(os.environ.get(name, default))
+BROKERS = env("KAFKA_BROKERS", "demo-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092")
+CLIENT_ID = env("HOSTNAME", "python-demo")
 
+CONSUMER_CONFIG = {
+    "bootstrap.servers": BROKERS,
+    "group.id": env("KAFKA_GROUP", "python-demo"),
+    "client.id": CLIENT_ID,
+    # Must match the ScaledObject's offsetResetPolicy.
+    "auto.offset.reset": "earliest",
+    # Commits create the group offsets that KEDA and the Kafka Exporter read lag from.
+    "enable.auto.commit": True,
+    "auto.commit.interval.ms": env("KAFKA_COMMIT_INTERVAL_MS", 5000),
+    # Offsets are stored manually once a batch's results are acknowledged.
+    "enable.auto.offset.store": False,
+    # Eager rebalancing would stop every consumer on each scaling event.
+    "partition.assignment.strategy": "cooperative-sticky",
+    # KIP-848, the upcoming default, ignores the assignment strategy.
+    "group.protocol": "classic",
+    "session.timeout.ms": env("KAFKA_SESSION_TIMEOUT_MS", 45000),
+    "max.poll.interval.ms": env("KAFKA_MAX_POLL_INTERVAL_MS", 300000),
+}
 
-def build_consumer_config() -> dict:
-    return {
-        "bootstrap.servers": _env("KAFKA_BROKERS", DEFAULT_BROKERS),
-        "group.id": _env("KAFKA_GROUP", "python-demo"),
-        "client.id": _env("HOSTNAME", "python-demo"),
-        # Matches Flink's OffsetsInitializer.earliest(); the ScaledObject's
-        # offsetResetPolicy must agree or KEDA computes a different lag.
-        "auto.offset.reset": "earliest",
-        # Committing creates the group offsets that the Kafka Exporter and the
-        # KEDA scaler both read; without it lag is undefined.
-        "enable.auto.commit": True,
-        "auto.commit.interval.ms": _int_env("KAFKA_COMMIT_INTERVAL_MS", 5000),
-        # Store offsets after counting, not on delivery, so a pod killed
-        # mid-batch does not commit work it never did.
-        "enable.auto.offset.store": False,
-        # Eager rebalancing would stop every consumer on each KEDA scaling
-        # event; all group members must use the same strategy.
-        "partition.assignment.strategy": "cooperative-sticky",
-        # Pinned: the default is becoming KIP-848, which ignores the strategy
-        # above.
-        "group.protocol": "classic",
-        "session.timeout.ms": _int_env("KAFKA_SESSION_TIMEOUT_MS", 45000),
-        "max.poll.interval.ms": _int_env("KAFKA_MAX_POLL_INTERVAL_MS", 300000),
-    }
+PRODUCER_CONFIG = {"bootstrap.servers": BROKERS, "client.id": CLIENT_ID, "compression.type": "lz4"}
 
 
 def main() -> int:
     logging.basicConfig(
-        level=_env("LOG_LEVEL", "INFO").upper(),
+        level=env("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
         stream=sys.stdout,
     )
+    topic = env("KAFKA_TOPIC", "ml-input")
+    output_topic = env("KAFKA_OUTPUT_TOPIC", "ml-output")
+    batch_size = env("CONSUME_BATCH_SIZE", 500)
+    work_iterations = env("WORK_ITERATIONS", 0)
+    # Must stay finite: SIGTERM is only handled once consume() returns.
+    poll_timeout = env("CONSUME_POLL_TIMEOUT_SECONDS", 1.0)
 
-    topic = _env("KAFKA_TOPIC", "ml-input")
-    batch_size = _int_env("CONSUME_BATCH_SIZE", 500)
-    # Must stay finite: consume() is a blocking C call and a pending SIGTERM is
-    # only delivered once it returns.
-    poll_timeout = float(_env("CONSUME_POLL_TIMEOUT_SECONDS", "1.0"))
-
-    start_http_server(_int_env("METRICS_PORT", 9249))
+    start_http_server(env("METRICS_PORT", 9249))
 
     running = True
 
@@ -95,7 +78,13 @@ def main() -> int:
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
 
-    consumer = Consumer(build_consumer_config())
+    consumer = Consumer(CONSUMER_CONFIG)
+    producer = Producer(PRODUCER_CONFIG)
+    delivery_errors = []
+
+    def on_delivery(error, _message):
+        if error is not None:
+            delivery_errors.append(error)
 
     def on_assign(_consumer, partitions):
         REBALANCES.inc()
@@ -106,26 +95,17 @@ def main() -> int:
         ASSIGNED_PARTITIONS.dec(len(partitions))
         log.info("revoked %d partitions", len(partitions))
 
-    # The callbacks only observe; confluent-kafka assigns incrementally itself.
     consumer.subscribe([topic], on_assign=on_assign, on_revoke=on_revoke)
-
     started = time.monotonic()
-    log.info("consuming topic=%s batch=%d", topic, batch_size)
+    log.info("consuming topic=%s output_topic=%s batch=%d work_iterations=%d",
+             topic, output_topic, batch_size, work_iterations)
 
     try:
         while running:
             messages = consumer.consume(num_messages=batch_size, timeout=poll_timeout)
             UPTIME.set(time.monotonic() - started)
-            if not messages:
-                continue
-
-            # Accumulate per batch: inc(n) costs the same as inc(1).
             records = zeros = ones = malformed = 0
-            # A batch spans several partitions, and an offset is stored per
-            # partition: track the last processed offset of each one.
-            # Storing only the batch's last message would advance a single
-            # partition and leave the others' committed offsets stale, which
-            # freezes the group lag above zero once the load stops.
+            # Last offset per partition; storing only the batch's last one leaves the others' lag stale.
             last_offsets = {}
 
             for message in messages:
@@ -134,36 +114,41 @@ def main() -> int:
                     if error.code() != KafkaError._PARTITION_EOF:
                         log.error("kafka error: %s", error)
                     continue
-
                 last_offsets[(message.topic(), message.partition())] = message.offset()
-                record = from_json(message.value())
+                record = from_json(message.value(), work_iterations)
                 records += 1
                 if record.parse_error:
                     malformed += 1
-                else:
-                    zeros += record.zeros
-                    ones += record.ones
+                    continue
+                zeros += record.zeros
+                ones += record.ones
+                while True:
+                    try:
+                        producer.produce(output_topic, record.result, on_delivery=on_delivery)
+                        break
+                    except BufferError:
+                        producer.poll(0.1)
 
-            if records:
-                RECORDS.inc(records)
-                ZEROS.inc(zeros)
-                ONES.inc(ones)
-                if malformed:
-                    MALFORMED.inc(malformed)
-                # The committed offset is the next one to read, hence + 1
-                # (store_offsets(message=...) adds it implicitly, offsets= does not).
-                consumer.store_offsets(
-                    offsets=[
-                        TopicPartition(topic_name, partition, offset + 1)
-                        for (topic_name, partition), offset in last_offsets.items()
-                    ]
-                )
+            if not records:
+                continue
+            # At-least-once: offsets are stored only after every result is acknowledged.
+            producer.flush()
+            if delivery_errors:
+                raise RuntimeError(f"result delivery failed: {delivery_errors[0]}")
+            RECORDS.inc(records)
+            RESULTS.inc(records - malformed)
+            ZEROS.inc(zeros)
+            ONES.inc(ones)
+            MALFORMED.inc(malformed)
+            # The committed offset is the next one to read.
+            consumer.store_offsets(offsets=[
+                TopicPartition(t, p, offset + 1) for (t, p), offset in last_offsets.items()
+            ])
     finally:
-        # Commits stored offsets and leaves the group; skipping it strands this
-        # pod's partitions until session.timeout.ms expires.
+        # Commits and leaves the group, else the partitions stall until session.timeout.ms.
         log.info("closing consumer")
         consumer.close()
-
+        producer.flush()
     return 0
 
 

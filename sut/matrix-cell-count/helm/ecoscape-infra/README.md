@@ -51,6 +51,7 @@ kubectl -n kafka get prometheusrule kafka-queue-length --show-labels
 | `kafka.config.create` / `.name` | `true` / `kafka-config` |
 | `kafka.config.bootstrapServers` | `kafka-kafka-bootstrap.kafka.svc.cluster.local:9092` |
 | `kafka.config.topic` | `ml-input` |
+| `kafka.config.outputTopic` | `ml-output` |
 | `kafka.config.flinkGroup` / `.pythonGroup` | `flink-demo` / `python-demo` |
 | `k6.rbac.create` / `.serviceAccount` | `true` / `k6-operator` |
 | `operatorRbac.create` / `.clusterRoleName` | `true` / `ecoscape-operator-sut-manifests` |

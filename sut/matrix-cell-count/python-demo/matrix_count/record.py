@@ -1,27 +1,21 @@
-"""0/1 counts for one record - the Python port of MlRecord.java.
+"""Python port of MlRecord.java: counts and result JSON of one record."""
 
-Payload: {"seq": 0, "timestamp_ms": ..., "matrix": [[0,1,...], ...]}
-"""
-
+import numpy as np
 import orjson
 
 
 class MlRecord:
-    __slots__ = ("zeros", "ones", "parse_error")
+    __slots__ = ("zeros", "ones", "parse_error", "result")
 
     def __init__(self) -> None:
         self.zeros = 0
         self.ones = 0
         self.parse_error = 0
+        self.result = None
 
 
-def from_json(raw: bytes) -> MlRecord:
-    """Count the 0 and 1 cells, keeping MlRecord.fromJson's semantics.
-
-    A missing or non-array "matrix" and any exception are parse errors; cells
-    that are neither 0 nor 1 are counted as neither. Failures are not logged
-    because at load-test rates they would flood the logs.
-    """
+def from_json(raw: bytes, iterations: int = 0) -> MlRecord:
+    """With iterations > 0 the matrix is first advanced that many Game of Life generations."""
     record = MlRecord()
     try:
         document = orjson.loads(raw)
@@ -29,19 +23,42 @@ def from_json(raw: bytes) -> MlRecord:
         if not isinstance(matrix, list):
             record.parse_error = 1
             return record
-
-        zeros = 0
-        ones = 0
-        for row in matrix:
-            # Jackson yields no children for a non-array row: no counts, no error.
-            if not isinstance(row, list):
-                continue
-            # list.count() is a C loop and 0/1 are interned, so ~8x a nested loop.
-            zeros += row.count(0)
-            ones += row.count(1)
-
-        record.zeros = zeros
-        record.ones = ones
+        if iterations > 0:
+            matrix = _simulate(record, matrix, iterations)
+            if matrix is None:
+                return record
+        else:
+            for row in matrix:
+                # Jackson yields no cells for a non-array row.
+                if isinstance(row, list):
+                    record.zeros += row.count(0)
+                    record.ones += row.count(1)
+        record.result = orjson.dumps(
+            {"seq": document.get("seq"), "timestamp_ms": document.get("timestamp_ms"), "matrix": matrix},
+            option=orjson.OPT_SERIALIZE_NUMPY,
+        )
     except Exception:
+        # Not logged, it would flood the logs at load-test rates.
         record.parse_error = 1
     return record
+
+
+def _simulate(record: MlRecord, matrix: list, iterations: int):
+    """Toroidal board, 1 = alive; returns the final board, or None if the matrix is ragged."""
+    cols = len(matrix[0]) if matrix else 0
+    if any(not isinstance(row, list) or len(row) != cols for row in matrix):
+        record.parse_error = 1
+        return None
+    # dtype=object keeps 0.5 or "1" from counting as alive, like Java's asInt().
+    board = (np.array(matrix, dtype=object).reshape(len(matrix), cols) == 1).astype(np.uint8)
+    for _ in range(iterations):
+        n = sum(
+            np.roll(board, (dr, dc), (0, 1))
+            for dr in (-1, 0, 1)
+            for dc in (-1, 0, 1)
+            if dr or dc
+        )
+        board = ((n == 3) | ((n == 2) & (board == 1))).astype(np.uint8)
+    record.ones = int(board.sum())
+    record.zeros = board.size - record.ones
+    return board

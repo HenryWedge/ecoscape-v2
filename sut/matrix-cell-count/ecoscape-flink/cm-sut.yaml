@@ -5,10 +5,7 @@ metadata:
   name: matrix-cell-count-two-zone-sut
   namespace: default
 data:
-  # The Kafka cluster of the ecoscape-operator release is "kafka" in namespace
-  # kafka (infraKafka), not the standalone "demo-kafka". The Topic Operator
-  # only picks up a KafkaTopic whose strimzi.io/cluster label names its
-  # cluster, so a wrong label leaves the topic uncreated.
+  # The Topic Operator ignores a KafkaTopic whose strimzi.io/cluster label is not "kafka".
   01-kafka-topic.yaml: |
     apiVersion: kafka.strimzi.io/v1
     kind: KafkaTopic
@@ -21,17 +18,30 @@ data:
       partitions: 100
       replicas: 1
 
-  # The FlinkDeployment runs in the cloud zone namespace created by the
-  # Topology reconciler. The "flink" ServiceAccount and the kafka-config
-  # ConfigMap it references are placed there by the ecoscape-infra chart.
-  02-flink-pipeline.yaml: |
+  02-kafka-output-topic.yaml: |
+    apiVersion: kafka.strimzi.io/v1
+    kind: KafkaTopic
+    metadata:
+      name: ml-output
+      namespace: kafka
+      labels:
+        strimzi.io/cluster: kafka
+    spec:
+      partitions: 100
+      replicas: 1
+      config:
+        # Nothing consumes the results; bounds the broker's ephemeral disk.
+        retention.ms: "600000"
+
+  # The "flink" ServiceAccount and kafka-config come from the ecoscape-infra chart.
+  03-flink-pipeline.yaml: |
     apiVersion: flink.apache.org/v1beta1
     kind: FlinkDeployment
     metadata:
       name: demo-pipeline
       namespace: matrix-cell-count-two-zone-cloud
     spec:
-      image: ghcr.io/christopherkonkel/flink-demo:0.6.1
+      image: ghcr.io/christopherkonkel/flink-demo:0.7
       imagePullPolicy: IfNotPresent
       flinkVersion: v2_2
       serviceAccount: flink
@@ -40,45 +50,29 @@ data:
         taskmanager.numberOfTaskSlots: "1"
         metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
         metrics.reporter.prom.port: "9249"
-        # List of JobStatusMetrics enum values.
         metrics.job.status.enable: "[STATE, CURRENT_TIME, TOTAL_TIME]"
 
-        # Completing a checkpoint commits the source's Kafka offsets (connector
-        # default), which creates the consumer group the Kafka Exporter reports lag
-        # for; without it the group never exists and the queue-length panels are empty.
+        # Checkpoints commit the Kafka offsets, without which the consumer group has no lag.
         execution.checkpointing.interval: 10 s
 
-        # Native autoscaler; the operator's reconcile interval is also its
-        # backlog sampling cadence. That interval is set to 30 s by
-        # kubernetes.operator.reconcile.interval in the ecoscape-operator chart
-        # values (charts/ecoscape-operator/values.yaml, flink.defaultConfiguration).
+        # First decision ~4 min after the job starts (stabilization + window).
         job.autoscaler.enabled: "true"
-        # Keep the window >= 10x the reconcile interval (5 min = 10 samples).
-        job.autoscaler.metrics.window: 5 min
-        # How long a scale-up candidate must persist before acting.
+        job.autoscaler.metrics.window: 3 min
         job.autoscaler.stabilization.interval: 1 min
-        # Steady-state band: act only outside 40%..80%, targeting 60%.
         job.autoscaler.utilization.target: "0.6"
         job.autoscaler.utilization.min: "0.4"
         job.autoscaler.utilization.max: "0.8"
-        # While backlogged, add capacity to drain the queue within this duration
-        # (0 disables backlog-based scaling).
         job.autoscaler.catch-up.duration: 2 min
-        # Backlogged when LAG/input-rate exceeds this (Flink duration, operator
-        # default 5 min).
         job.autoscaler.backlog-processing.lag-threshold: "1 min"
-        # No pipeline.max-parallelism: Flink's default (~128, further capped by the
-        # topic's 100 partitions) is a fine scale-up ceiling.
-        # Rescale in place (no job restart).
+        # Allows parallelisms that do not divide the 100 partitions, like 3, as the HPA does.
+        job.autoscaler.scaling.key-group.partitions.adjust.mode: MAXIMIZE_UTILISATION
+        # Rescales in place, without a job restart.
         jobmanager.scheduler: adaptive
 
       podTemplate:
         metadata:
           labels:
-            # Chaos Mesh selector of the ecoscape operator: every NetworkChaos
-            # and StressChaos it builds selects pods with ecoscape=true in the
-            # zone namespace. Without the label the CPUStress ChaosPhase
-            # matches no pod and the experiment measures an undisturbed run.
+            # Chaos selector of the ecoscape operator; without it no fault hits the pods.
             ecoscape: "true"
         spec:
           containers:
@@ -97,12 +91,15 @@ data:
                     configMapKeyRef:
                       name: kafka-config
                       key: topic
-      # The cloud zone ResourceQuota constrains limits.cpu, limits.memory and
-      # limits.ephemeral-storage, so every pod must declare all three -
-      # ephemeralStorage was previously unset, which the quota rejects.
-      # Budget (quota 8000m / 16Gi / 200Gi): 1 JobManager + 2 TaskManagers
-      # (parallelism 2, one slot each) = 3 CPU, 8Gi memory, 10Gi storage. The
-      # remainder is headroom for the autoscaler to add TaskManagers.
+                - name: KAFKA_OUTPUT_TOPIC
+                  valueFrom:
+                    configMapKeyRef:
+                      name: kafka-config
+                      key: output-topic
+                # ~0.9 busy at 2 x 1000 rec/s forces a scale-up to 3 (~0.6); like python-demo at 18.
+                - name: WORK_ITERATIONS
+                  value: "800"
+      # The zone ResourceQuota (8000m / 16Gi / 200Gi) requires cpu, memory and storage limits.
       jobManager:
         resource:
           memory: "2048m"

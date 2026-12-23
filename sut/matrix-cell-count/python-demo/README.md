@@ -1,7 +1,7 @@
 # python-demo — the KEDA backend of the matrix-cell-count SUT
 
 Same job as `flink-demo` (count the 0/1 cells of each matrix message from
-`ml-input`, discard the result), scaled by KEDA instead of the Flink job
+`ml-input`, write the final matrix to `ml-output`), scaled by KEDA instead of the Flink job
 autoscaler. `main.py` ports `Main.java`, `record.py` ports `MlRecord.java`.
 
 | | `flink-demo` | `python-demo` |
@@ -10,6 +10,7 @@ autoscaler. `main.py` ports `Main.java`, `record.py` ports `MlRecord.java`.
 | Scaled by | Flink job autoscaler | KEDA → HPA |
 | Rescale | adaptive scheduler, in place | pod add/remove + rebalance |
 | Offsets | checkpoint, 10 s | auto-commit, 5 s |
+| Result writes | `KafkaSink`, at-least-once, flushed per checkpoint | `Producer`, flushed per batch before storing offsets |
 | Group | `flink-demo` | `python-demo` |
 
 Run one backend at a time: both consume the same topic, and the Kafka Exporter
@@ -62,16 +63,18 @@ Environment only, supplied by the Deployment in `ecoscape-keda/cm-sut.yaml`.
 |---|---|---|
 | `KAFKA_BROKERS` | `demo-kafka-…:9092` | from `kafka-config` |
 | `KAFKA_TOPIC` | `ml-input` | from `kafka-config` |
+| `KAFKA_OUTPUT_TOPIC` | `ml-output` | from `kafka-config`; see [Results](#results) |
 | `KAFKA_GROUP` | `python-demo` | must match the ScaledObject trigger |
 | `KAFKA_COMMIT_INTERVAL_MS` | `5000` | bounds how stale KEDA's lag can be |
 | `KAFKA_SESSION_TIMEOUT_MS` | `45000` | how long a dead pod keeps its partitions |
 | `KAFKA_MAX_POLL_INTERVAL_MS` | `300000` | liveness bound on the consume loop |
 | `CONSUME_BATCH_SIZE` | `500` | messages per `consume()` |
 | `CONSUME_POLL_TIMEOUT_SECONDS` | `1.0` | also bounds shutdown latency |
+| `WORK_ITERATIONS` | `0` | Game of Life generations per record; see [Work per record](#work-per-record) |
 | `METRICS_PORT` | `9249` | same port as the Flink job |
 | `LOG_LEVEL` | `INFO` | |
 
-Non-obvious client settings, all in `build_consumer_config`:
+Non-obvious client settings, all in `CONSUMER_CONFIG`:
 
 - `enable.auto.commit=true` — commits create the group offsets that the Kafka
   Exporter and the KEDA scaler both read; without them lag is undefined.
@@ -93,6 +96,7 @@ subtasks here, so those names would imply a structure that does not exist.
 | `matrix_zeros_total` | counter | cells equal to 0 |
 | `matrix_ones_total` | counter | cells equal to 1 |
 | `matrix_malformed_records_total` | counter | records that failed to parse |
+| `matrix_results_total` | counter | results acknowledged by `ml-output` |
 | `matrix_consumer_assigned_partitions` | gauge | partitions on this pod |
 | `matrix_consumer_rebalances_total` | counter | rebalances seen by this pod |
 | `matrix_consumer_uptime_seconds` | gauge | seconds since this pod joined |
@@ -109,6 +113,7 @@ they are the strict apples-to-apples part of the comparison.
 | `..._numRecordsIn/Out` | `sum(increase(matrix_records_total[$__interval]))` | exact; both sides use per-step `increase()` plus Grafana's cumulative transformation |
 | `..._matrix_zeros` / `_ones` | `matrix_zeros_total` / `matrix_ones_total` | exact |
 | `..._matrix_malformed_records` | `matrix_malformed_records_total` | exact (never charted by Flink) |
+| `kafka-sink` `numRecordsOut` | `matrix_results_total` | close: Flink counts on send, Python on acknowledgement |
 | `AutoScaler_errors` | `keda_scaler_detail_errors_total` | close |
 | `AutoScaler_*_LAG_Current` | `keda_scaler_metrics_value` | close |
 | `AutoScaler_*_PARALLELISM_Current` | `kube_horizontalpodautoscaler_status_{current,desired}_replicas` | analogue: replicas, not parallelism |
@@ -164,3 +169,68 @@ rates) — only counted.
 
 Known divergence, unreachable with the generated payloads: Jackson's `asInt()`
 truncates, so `0.5` counts as a zero in Flink but as neither here.
+
+## Work per record
+
+Counting alone is cheap enough that parsing JSON dominates and the job is
+barely CPU-bound, so a CPU-stress fault hardly hurts it. `WORK_ITERATIONS`
+(Flink: env var or `--work-iterations`) adds a tunable, deterministic CPU
+cost. Each matrix becomes a Game of Life board (1 = alive, any other value =
+dead, toroidal edges) and is advanced that many generations before the 0/1
+cells are counted. Cost grows linearly with the value; `0` keeps the plain
+counting above.
+
+Both backends give identical counts for every `WORK_ITERATIONS > 0`. With
+it enabled, a ragged matrix is a parse error, and the string `"1"` is alive
+for Jackson's `asInt()` but dead here (neither is reachable with the
+generated payloads).
+
+The two runtimes do not cost the same per generation, so calibrate each
+backend separately against its CPU limit rather than reusing one value.
+Single-core reference for a 50x50 matrix (dev sandbox, not the cluster):
+
+Parsing, simulating and serialising the result, without Kafka I/O:
+
+| `WORK_ITERATIONS` | Java µs/rec | Python µs/rec |
+|---|---|---|
+| 0 | 58 | 54 |
+| 10 | 178 | 321 |
+| 50 | 632 | 1345 |
+
+The manifests are calibrated for the k6 load of 2000 msg/s of 20x20 matrices
+(single-core, dev sandbox):
+
+| | CPU | `WORK_ITERATIONS` | µs/rec | load per unit at 2 units |
+|---|---|---|---|---|
+| Flink TaskManager | 1000m | 800 | ~890 | ~0.9 busy |
+| python-demo pod | 500m | 18 | ~455 | ~90% CPU |
+
+Both start above their 0.6 target and must scale up to 3 units (~0.6) during
+an experiment: Flink via `job.autoscaler.utilization.max` 0.8, KEDA via a CPU
+trigger at 60% (needs metrics-server; requests equal limits so 60% means 0.6
+of the pod). The lag trigger stays for backlogs. Check the real values on the
+cluster before the final runs.
+
+## Results
+
+Each parsed record yields one message on `ml-output` (`kafka-config` key
+`output-topic`, created by `02-kafka-output-topic.yaml` in `cm-sut.yaml`):
+
+```json
+{"seq": 123, "timestamp_ms": 1766400000000, "matrix": [[0,1,...], ...]}
+```
+
+`seq` and `timestamp_ms` are copied from the input (`null` if absent); the
+matrix is the board after `WORK_ITERATIONS` generations, or the unchanged
+input matrix at `0`. Both backends write byte-identical JSON for the same
+input and setting, unkeyed and lz4-compressed. Malformed records produce no
+result.
+
+Delivery is at-least-once in both: Flink flushes the `KafkaSink` on every
+checkpoint before the source commits its offsets; the Python job flushes the
+producer after each batch and only then stores the batch's offsets, exiting
+if a delivery failed. A restart can therefore write a result twice, never
+lose one.
+
+The topic keeps results for 10 minutes (`retention.ms`), as nothing consumes
+them during a run and the broker's storage is ephemeral.

@@ -13,8 +13,6 @@ data:
       namespace: matrix-cell-count-two-zone-edge
     data:
       common.js: |
-        // Shared helpers for the Kafka workloads; bundled into every ConfigMap.
-
         import { Trend, Counter } from "k6/metrics";
         import {
           Writer,
@@ -31,12 +29,10 @@ data:
         export const kafkaMessagesProduced = new Counter("kafka_messages_produced");
         export const kafkaMessagesFailed = new Counter("kafka_messages_failed");
 
-        // Module scope = one Writer per VU; a Writer is a Go object and can't cross
-        // setup() boundaries (k6 serializes those to JSON).
+        // One Writer per VU: a Go object cannot cross setup() boundaries.
         export const writer = new Writer({ brokers, topic, compression: CODEC_GZIP });
 
-        // produce() takes byte arrays; no Schema Registry server is contacted for plain
-        // JSON/string types.
+        // Only serializes; no Schema Registry server is contacted.
         const schemaRegistry = new SchemaRegistry();
 
         export function makeMatrixRecord(rows = 10, cols = 10) {
@@ -66,7 +62,6 @@ data:
             kafkaLatency.add(Date.now() - start, tags);
             kafkaMessagesProduced.add(1, tags);
           } catch (err) {
-            // Don't tag err.message: unbounded Prometheus label cardinality.
             kafkaMessagesFailed.add(1, tags);
             console.error(`kafka produce failed: ${err.message}`);
           }
@@ -88,7 +83,7 @@ data:
         };
 
         export default function () {
-          produceMessage(makeMatrixRecord(30, 30), { scenario: "matrix-steady" });
+          produceMessage(makeMatrixRecord(20, 20), { scenario: "matrix-steady" });
         }
 
         export function teardown() {
@@ -103,23 +98,22 @@ data:
     spec:
       script:
         configMap:
-          name: k6-kafka-matrix # synced by loadgen/sync-configmaps.sh
+          name: k6-kafka-matrix
           file: kafka-matrix.js
       parallelism: 4
       cleanup: "post"
       separate: true
-      # namespace=k6 prefixes every metric with k6_.
       arguments: "-o prometheus=namespace=k6"
       ports:
         - name: prometheus
-          containerPort: 5656 # xk6-prometheus default; the PodMonitor uses the name
+          containerPort: 5656
       runner:
         image: ghcr.io/christopherkonkel/k6:0.6
         imagePullPolicy: IfNotPresent
         serviceAccountName: k6-operator
         metadata:
           labels:
-            # Chaos Mesh selector of the ecoscape operator (see cm-sut.yaml).
+            # Chaos selector of the ecoscape operator.
             ecoscape: "true"
         env:
           - name: KAFKA_BROKERS
@@ -134,7 +128,6 @@ data:
                 key: topic
       starter:
         serviceAccountName: k6-operator
-        # The starter is short-lived but is subject to the same quota.
         resources:
           requests:
             cpu: "50m"

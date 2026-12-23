@@ -21,7 +21,6 @@ spec:
     sut:
       configMapRef:
         name: matrix-cell-count-two-zone-sut
-    # Applied before load, so the k6 script ConfigMap exists before the TestRun.
     infra:
       configMapRef:
         name: matrix-cell-count-two-zone-infra
@@ -39,36 +38,9 @@ spec:
   slos:
     - name: sink-ingest-rate
       displayName: "Sink Ingest Rate"
-      description: "Records per second arriving at the discard sink."
+      description: "Records per second arriving at the Kafka sink."
       query: "flink_taskmanager_job_task_operator_numRecordsInPerSecond"
       threshold: 750.0
       thresholdDirection: GreaterThanOrEqual
       isBiggerBetter: true
       weight: 1.0
-
-    # - name: oc-accuracy
-    #   displayName: "Object Classifier Accuracy"
-    #   description: "Ratio of exact label matches over all processed messages."
-    #   query: 'sum(rate(object_classifier_matches_total{namespace="object-classifier-two-zone-cloud"}[15s])) / clamp_min(sum(rate(object_classifier_messages_total{namespace="object-classifier-two-zone-cloud"}[15s])), 1)'
-    #   threshold: 0.60
-    #   thresholdDirection: GreaterThanOrEqual
-    #   isBiggerBetter: true
-    #   weight: 0.25
-    #
-    # - name: oc-p95-e2e-latency
-    #   displayName: "Object Classifier P95 End-to-End Latency"
-    #   description: "95th percentile end-to-end latency in seconds."
-    #   query: 'histogram_quantile(0.95, sum by (le) (rate(object_classifier_end_to_end_latency_seconds_bucket{namespace="object-classifier-two-zone-cloud"}[15s])))'
-    #   threshold: 3.0
-    #   thresholdDirection: LessThanOrEqual
-    #   isBiggerBetter: false
-    #   weight: 0.25
-    #
-    # - name: oc-error-rate
-    #   displayName: "Object Classifier Processing Error Rate"
-    #   description: "Processing errors normalized by processed message rate."
-    #   query: 'sum(rate(object_classifier_processing_errors_total{namespace="object-classifier-two-zone-cloud"}[15s])) / clamp_min(sum(rate(object_classifier_messages_total{namespace="object-classifier-two-zone-cloud"}[15s])), 1)'
-    #   threshold: 0.05
-    #   thresholdDirection: LessThanOrEqual
-    #   isBiggerBetter: false
-    #   weight: 0.25

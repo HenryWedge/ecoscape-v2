@@ -92,8 +92,8 @@ then install helm/ecoscape-infra, which places kafka-config and RBAC into it."
 }
 
 wait_ready() {
-  log "Waiting for the topic"
-  k -n "$KAFKA_NS" wait kafkatopic/ml-input --for=condition=Ready --timeout=120s
+  log "Waiting for the topics"
+  k -n "$KAFKA_NS" wait kafkatopic/ml-input kafkatopic/ml-output --for=condition=Ready --timeout=120s
   case "$1" in
     flink)
       log "Waiting for the Flink job to reach RUNNING"
@@ -170,7 +170,7 @@ cmd_down() {
 }
 
 cmd_status() {
-  k -n "$KAFKA_NS" get kafkatopic ml-input 2>/dev/null || true
+  k -n "$KAFKA_NS" get kafkatopic ml-input ml-output 2>/dev/null || true
   echo
   k -n "$CLOUD_NS" get flinkdeployment,deployment,scaledobject,hpa,pods 2>/dev/null || true
   echo

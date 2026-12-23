@@ -1,14 +1,11 @@
 ---
-# The monitor variant for the KEDA backend: the Python pods and the KEDA
-# operator replace the Flink ones, the Kafka and k6 monitors are unchanged.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: matrix-cell-count-two-zone-monitor
   namespace: default
 data:
-  # The Prometheus of the ecoscape-operator release selects PodMonitors by the
-  # "release" label; an unlabelled one is ignored.
+  # The ecoscape-operator's Prometheus only selects PodMonitors labelled "release: ecoscape-operator".
   01-python-metrics-podmonitor.yaml: |
     apiVersion: monitoring.coreos.com/v1
     kind: PodMonitor
@@ -27,11 +24,9 @@ data:
       podMetricsEndpoints:
         - port: metrics
           path: /metrics
-          # A pod scraped fewer than twice is invisible to rate(), and KEDA
-          # deletes pods on scale-down.
+          # A pod scraped fewer than twice is invisible to rate().
           interval: 10s
-  # Requires the KEDA release to set prometheus.operator.enabled=true (default
-  # false): it gates both the metrics flag and the container port named below.
+  # Requires prometheus.operator.enabled=true in the KEDA release.
   02-keda-operator-podmonitor.yaml: |
     apiVersion: monitoring.coreos.com/v1
     kind: PodMonitor
@@ -43,8 +38,7 @@ data:
     spec:
       selector:
         matchLabels:
-          # values.operator.name; an exact match, so it excludes the
-          # metrics-apiserver and webhook pods.
+          # Excludes the metrics-apiserver and webhook pods.
           app: keda-operator
       namespaceSelector:
         matchNames:
@@ -52,10 +46,7 @@ data:
       podMetricsEndpoints:
         - port: metrics
           path: /metrics
-          # KEDA re-evaluates the trigger every 30 s (pollingInterval).
           interval: 15s
-  # Unchanged from cm-monitor.yaml: the exporter measures both backends
-  # identically, from outside.
   03-kafka-exporter-podmonitor.yaml: |
     apiVersion: monitoring.coreos.com/v1
     kind: PodMonitor
@@ -77,8 +68,7 @@ data:
           path: /metrics
           interval: 15s
           relabelings:
-            # Map strimzi.io/* pod labels to metric labels, as in the official
-            # Strimzi example.
+            # Maps strimzi.io/* pod labels to metric labels, as in the Strimzi example.
             - action: labelmap
               regex: __meta_kubernetes_pod_label_(strimzi_io_.+)
               replacement: $1
@@ -86,7 +76,6 @@ data:
               targetLabel: namespace
             - sourceLabels: [__meta_kubernetes_pod_name]
               targetLabel: kubernetes_pod_name
-  # Unchanged from cm-monitor.yaml: the same load generator drives both backends.
   04-k6-podmonitor.yaml: |
     apiVersion: monitoring.coreos.com/v1
     kind: PodMonitor

@@ -20,6 +20,7 @@ metadata:
 data:
   bootstrap-servers: {{ .Values.kafka.config.bootstrapServers | quote }}
   topic: {{ .Values.kafka.config.topic | quote }}
+  output-topic: {{ .Values.kafka.config.outputTopic | quote }}
   flink-group: {{ .Values.kafka.config.flinkGroup | quote }}
   python-group: {{ .Values.kafka.config.pythonGroup | quote }}
 ---
@@ -33,6 +34,7 @@ metadata:
 data:
   bootstrap-servers: {{ .Values.kafka.config.bootstrapServers | quote }}
   topic: {{ .Values.kafka.config.topic | quote }}
+  output-topic: {{ .Values.kafka.config.outputTopic | quote }}
   flink-group: {{ .Values.kafka.config.flinkGroup | quote }}
   python-group: {{ .Values.kafka.config.pythonGroup | quote }}
 {{- end }}

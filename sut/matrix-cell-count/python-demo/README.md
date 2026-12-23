@@ -208,8 +208,25 @@ The manifests are calibrated for the k6 load of 2000 msg/s of 20x20 matrices
 Both start above their 0.6 target and must scale up to 3 units (~0.6) during
 an experiment: Flink via `job.autoscaler.utilization.max` 0.8, KEDA via a CPU
 trigger at 60% (needs metrics-server; requests equal limits so 60% means 0.6
-of the pod). The lag trigger stays for backlogs. Check the real values on the
-cluster before the final runs.
+of the pod). The lag trigger (20000 per pod) stays for backlogs. Check the
+real values on the cluster before the final runs.
+
+### Experiment timeline
+
+Both experiments use the same durations. Approximate times after deploy:
+
+| t | Event |
+|---|---|
+| 0 | SUT, monitor and load applied |
+| ~60 s | Flink job RUNNING; autoscaler stabilizes 30 s, then fills a 1 min window |
+| ~120 s | k6 starts (`startTime: 90s` plus operator overhead) at 2000 msg/s |
+| ~180 s | Both scale 2 → 3 (Flink utilization > 0.8, KEDA CPU > 60%) |
+| ~300 s | Flink armed again after its rescale (30 s + 1 min); KEDA armed after 30 s |
+| ~360 s | Pre-chaos measurement ends, chaos starts (topology 20 s + load 240 s + chaos delay 90 s) |
+| ~660 s | Chaos measurement ends; k6 runs 12 min, until ~840 s |
+
+Flink's sampling relies on `kubernetes.operator.reconcile.interval: 15 s` in
+the ecoscape-operator chart; KEDA's `pollingInterval` matches it.
 
 ## Results
 

@@ -44,7 +44,7 @@ data:
       podMetricsEndpoints:
         - port: metrics
           path: /metrics
-          interval: 30s
+          interval: 15s
   03-kafka-exporter-podmonitor.yaml: |
     apiVersion: monitoring.coreos.com/v1
     kind: PodMonitor

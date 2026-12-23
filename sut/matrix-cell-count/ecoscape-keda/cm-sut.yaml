@@ -139,8 +139,8 @@ data:
         kind: Deployment
         name: demo-pipeline-python
 
-      # Matches the Flink operator's 30 s reconcile interval.
-      pollingInterval: 30
+      # Matches the Flink operator's 15 s reconcile interval.
+      pollingInterval: 15
       cooldownPeriod: 300
       # Mirrors the Flink job's parallelism.
       minReplicaCount: 2
@@ -152,7 +152,7 @@ data:
           behavior:
             scaleUp:
               # Mirrors job.autoscaler.stabilization.interval.
-              stabilizationWindowSeconds: 60
+              stabilizationWindowSeconds: 30
               selectPolicy: Max
               policies:
                 - type: Pods
@@ -176,8 +176,8 @@ data:
             bootstrapServers: kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
             topic: ml-input
             consumerGroup: python-demo
-            # One pod per 5000 queued records.
-            lagThreshold: "5000"
+            # 10 s of backlog per pod; lower values react to auto-commit and rebalance lag.
+            lagThreshold: "20000"
             activationLagThreshold: "0"
             # Must match the consumer's auto.offset.reset.
             offsetResetPolicy: earliest

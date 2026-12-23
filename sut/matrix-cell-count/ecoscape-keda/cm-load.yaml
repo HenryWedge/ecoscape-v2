@@ -73,9 +73,11 @@ data:
           scenarios: {
             steady: {
               executor: "constant-arrival-rate",
+              // The load set is applied with the SUT; wait until the consumers run.
+              startTime: "90s",
               rate: 2000,
               timeUnit: "1s",
-              duration: "10m",
+              duration: "12m",
               preAllocatedVUs: 10,
               maxVUs: 100,
             },

@@ -55,10 +55,11 @@ data:
         # Checkpoints commit the Kafka offsets, without which the consumer group has no lag.
         execution.checkpointing.interval: 10 s
 
-        # First decision ~4 min after the job starts (stabilization + window).
+        # Armed 30 s + 1 min after a (re)start; needs the 15 s operator reconcile for 4 samples.
         job.autoscaler.enabled: "true"
-        job.autoscaler.metrics.window: 3 min
-        job.autoscaler.stabilization.interval: 1 min
+        job.autoscaler.metrics.window: 1 min
+        job.autoscaler.stabilization.interval: 30 s
+        job.autoscaler.vertex.min-parallelism: "2"
         job.autoscaler.utilization.target: "0.6"
         job.autoscaler.utilization.min: "0.4"
         job.autoscaler.utilization.max: "0.8"

@@ -11,8 +11,9 @@ spec:
 
   duration:
     topologyDelay: 20
-    loadDelay: 60
-    chaosDelay: 60
+    # Load starts ~2 min after deploy; both scale up and are armed again before chaos.
+    loadDelay: 240
+    chaosDelay: 90
     measurementDuration: 300
     repetitions: 1
     pauseBetweenRepetitions: 90

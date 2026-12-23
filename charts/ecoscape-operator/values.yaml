@@ -222,12 +222,9 @@ flink:
       kubernetes.operator.metrics.reporter.slf4j.factory.class: org.apache.flink.metrics.slf4j.Slf4jReporterFactory
       kubernetes.operator.metrics.reporter.slf4j.interval: 5 MINUTE
 
-      # The reconcile interval doubles as the autoscaler's backlog sampling
-      # cadence, so it has to match what the FlinkDeployment in cm-sut.yaml is
-      # tuned for: job.autoscaler.metrics.window is 5 min and the comment there
-      # requires a window of at least 10 samples, i.e. 30 s per sample. The
-      # flink-operator-metrics PodMonitor scrapes at the same 30 s.
-      kubernetes.operator.reconcile.interval: 30 s
+      # The autoscaler samples once per reconcile: 4 samples per 1 min metrics window in
+      # matrix-cell-count's cm-sut.yaml. KEDA's pollingInterval and the PodMonitor match it.
+      kubernetes.operator.reconcile.interval: 15 s
       kubernetes.operator.observer.progress-check.interval: 5 s
 
 cert-manager:

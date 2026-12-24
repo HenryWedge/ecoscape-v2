@@ -158,12 +158,11 @@ Relatedly, a pod scraped fewer than twice contributes nothing to `rate()` — a
 reason not to shorten the 300 s scale-down window against the 10 s scrape
 interval.
 
-**The two SLOs may not measure the same thing.** `experiment-keda.yaml` scores
-a single aggregate; `experiment.yaml` scores the bare
-`flink_taskmanager_job_task_operator_numRecordsInPerSecond`, which returns one
-series per operator and subtask. Wrapping the Flink query in `sum(...)` with
-the sink `operator_name` filter would make them equivalent. Left untouched so
-existing Flink results stay reproducible — decide before the final run.
+**SLO queries must return one series.** The operator scores only the first
+series of a result, so every query is aggregated. Both experiments score the
+same three SLOs with identical thresholds and weights: consumer lag (0.5) and
+consumption ratio (0.25), both measured on the broker, and scaling units
+(0.25), the only backend-specific query.
 
 ## Counting semantics
 

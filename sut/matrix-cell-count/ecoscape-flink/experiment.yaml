@@ -37,11 +37,31 @@ spec:
     queryTimeoutSeconds: 10
 
   slos:
-    - name: sink-ingest-rate
-      displayName: "Sink Ingest Rate"
-      description: "Records per second arriving at the Kafka sink."
-      query: "flink_taskmanager_job_task_operator_numRecordsInPerSecond"
-      threshold: 750.0
+    # Measured on the broker, so both backends are scored identically.
+    - name: consumer-lag
+      displayName: "Consumer Lag"
+      description: "Unprocessed records in the consumer group; accumulates for as long as the job falls behind."
+      query: 'sum(kafka_queue_length{consumergroup="flink-demo"})'
+      threshold: 20000.0
+      thresholdDirection: LessThanOrEqual
+      isBiggerBetter: false
+      weight: 0.5
+
+    - name: consumption-ratio
+      displayName: "Consumption Ratio"
+      description: "Records consumed from ml-input per record produced by k6; 1.0 means the job keeps up."
+      query: 'sum(rate(kafka_consumergroup_current_offset{consumergroup="flink-demo", topic="ml-input"}[1m])) / clamp_min(sum(rate(k6_kafka_messages_produced[1m])), 1)'
+      threshold: 0.95
       thresholdDirection: GreaterThanOrEqual
       isBiggerBetter: true
-      weight: 1.0
+      weight: 0.25
+
+    # The cost of the remediation; a TaskManager and a pod are calibrated to the same throughput.
+    - name: scaling-units
+      displayName: "Scaling Units"
+      description: "Running TaskManagers (one slot each)."
+      query: 'count(count by (tm_id) (flink_taskmanager_Status_JVM_CPU_Load{namespace="matrix-cell-count-two-zone-cloud"}))'
+      threshold: 4.0
+      thresholdDirection: LessThanOrEqual
+      isBiggerBetter: false
+      weight: 0.25

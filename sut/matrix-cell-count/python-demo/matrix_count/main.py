@@ -19,6 +19,8 @@ ZEROS = Counter("matrix_zeros", "Matrix cells equal to 0.")
 ONES = Counter("matrix_ones", "Matrix cells equal to 1.")
 MALFORMED = Counter("matrix_malformed_records", "Records that could not be parsed.")
 RESULTS = Counter("matrix_results", "Results written to the output topic.")
+PROCESSING = Counter("matrix_processing_seconds", "Time spent parsing, simulating and serialising.")
+WORK_ITERATIONS = Gauge("matrix_work_iterations", "Game of Life generations per record.")
 ASSIGNED_PARTITIONS = Gauge("matrix_consumer_assigned_partitions", "Partitions assigned to this pod.")
 REBALANCES = Counter("matrix_consumer_rebalances", "Consumer group rebalances seen by this pod.")
 UPTIME = Gauge("matrix_consumer_uptime_seconds", "Seconds since this pod joined the group.")
@@ -66,6 +68,7 @@ def main() -> int:
     # Must stay finite: SIGTERM is only handled once consume() returns.
     poll_timeout = env("CONSUME_POLL_TIMEOUT_SECONDS", 1.0)
 
+    WORK_ITERATIONS.set(work_iterations)
     start_http_server(env("METRICS_PORT", 9249))
 
     running = True
@@ -105,6 +108,7 @@ def main() -> int:
             messages = consumer.consume(num_messages=batch_size, timeout=poll_timeout)
             UPTIME.set(time.monotonic() - started)
             records = zeros = ones = malformed = 0
+            processing = 0.0
             # Last offset per partition; storing only the batch's last one leaves the others' lag stale.
             last_offsets = {}
 
@@ -115,7 +119,9 @@ def main() -> int:
                         log.error("kafka error: %s", error)
                     continue
                 last_offsets[(message.topic(), message.partition())] = message.offset()
+                start = time.perf_counter()
                 record = from_json(message.value(), work_iterations)
+                processing += time.perf_counter() - start
                 records += 1
                 if record.parse_error:
                     malformed += 1
@@ -137,6 +143,7 @@ def main() -> int:
                 raise RuntimeError(f"result delivery failed: {delivery_errors[0]}")
             RECORDS.inc(records)
             RESULTS.inc(records - malformed)
+            PROCESSING.inc(processing)
             ZEROS.inc(zeros)
             ONES.inc(ones)
             MALFORMED.inc(malformed)

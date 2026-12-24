@@ -97,6 +97,8 @@ subtasks here, so those names would imply a structure that does not exist.
 | `matrix_ones_total` | counter | cells equal to 1 |
 | `matrix_malformed_records_total` | counter | records that failed to parse |
 | `matrix_results_total` | counter | results acknowledged by `ml-output` |
+| `matrix_processing_seconds_total` | counter | time spent parsing, simulating and serialising |
+| `matrix_work_iterations` | gauge | `WORK_ITERATIONS` of this pod |
 | `matrix_consumer_assigned_partitions` | gauge | partitions on this pod |
 | `matrix_consumer_rebalances_total` | counter | rebalances seen by this pod |
 | `matrix_consumer_uptime_seconds` | gauge | seconds since this pod joined |
@@ -114,6 +116,9 @@ they are the strict apples-to-apples part of the comparison.
 | `..._matrix_zeros` / `_ones` | `matrix_zeros_total` / `matrix_ones_total` | exact |
 | `..._matrix_malformed_records` | `matrix_malformed_records_total` | exact (never charted by Flink) |
 | `kafka-sink` `numRecordsOut` | `matrix_results_total` | close: Flink counts on send, Python on acknowledgement |
+| `..._matrix_processing_ns` | `matrix_processing_seconds_total` | exact, in ns vs s |
+| `..._matrix_work_iterations` | `matrix_work_iterations` | exact |
+| `busyTimeMsPerSecond` / 1000 | CPU usage / CPU request | analogue: what each autoscaler scales on |
 | `AutoScaler_errors` | `keda_scaler_detail_errors_total` | close |
 | `AutoScaler_*_LAG_Current` | `keda_scaler_metrics_value` | close |
 | `AutoScaler_*_PARALLELISM_Current` | `kube_horizontalpodautoscaler_status_{current,desired}_replicas` | analogue: replicas, not parallelism |

@@ -11,6 +11,7 @@ import org.apache.flink.connector.kafka.sink.KafkaSink;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
 import org.apache.flink.metrics.Counter;
+import org.apache.flink.metrics.Gauge;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.util.ParameterTool;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -60,13 +61,14 @@ public class Main {
         return params.get(flag, System.getenv().getOrDefault(envVar, fallback));
     }
 
-    /** Reports flink_..._operator_matrix_{zeros,ones,malformed_records}. */
+    /** Reports flink_..._operator_matrix_{zeros,ones,malformed_records,processing_ns,work_iterations}. */
     public static class MatrixCountFunction extends RichMapFunction<String, MlRecord> {
 
         private final int workIterations;
         private transient Counter zeros;
         private transient Counter ones;
         private transient Counter malformed;
+        private transient Counter processingNs;
 
         public MatrixCountFunction(int workIterations) {
             this.workIterations = workIterations;
@@ -78,11 +80,15 @@ public class Main {
             zeros = group.counter("zeros");
             ones = group.counter("ones");
             malformed = group.counter("malformed_records");
+            processingNs = group.counter("processing_ns");
+            group.gauge("work_iterations", (Gauge<Integer>) () -> workIterations);
         }
 
         @Override
         public MlRecord map(String line) {
+            long start = System.nanoTime();
             MlRecord record = MlRecord.fromJson(line, workIterations);
+            processingNs.inc(System.nanoTime() - start);
             if (record.parseError != 0) {
                 malformed.inc();
             } else {
